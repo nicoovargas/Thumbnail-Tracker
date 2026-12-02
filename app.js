@@ -31,15 +31,34 @@ const versionsBadge = m => versionesDe(m).length > 1 ? `<span class="versions-ba
 const fmtFecha = f => f ? new Date(f + 'T00:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const estado = m => { const p = pagoDe(m); if (!p || p.monto == null) return 'sinprecio'; return p.pagado ? 'pagada' : 'pendiente'; };
 const ETIQ = { pagada: 'Pagada', pendiente: 'Por cobrar', sinprecio: 'Sin precio' };
-const miConfirmacion = p => !!(rol === 'disenador' ? p?.confirmado_disenador_at : p?.confirmado_encargado_at);
+const miConfirmacion = p => !!p?.confirmado_disenador_at;
 function estadoConfirmacion(p) {
-  if (!p || p.monto == null) return 'Primero establece el monto';
-  if (p.pagado) return 'Pagada · confirmada por ambos';
-  if (miConfirmacion(p)) return 'Confirmaste · falta la otra cuenta';
-  if (p.confirmado_disenador_at || p.confirmado_encargado_at) return 'Falta tu confirmación';
-  return 'Falta la confirmación de ambos';
+  if (p?.monto == null) return 'Sin monto asignado';
+  return p.pagado ? 'Pago recibido' : 'Pendiente de recibir';
 }
-
+let clients=[];
+const stageLabel=m=>m.etapa||'Sin etapa';
+async function cargarClientes(){const data=await api('/clients');clients=data.clients;}
+function clientOptions(id){return '<option value="">Elige un cliente</option>'+clients.map(c=>`<option value="${c.id}" ${id===c.id?'selected':''}>${esc(c.nombre)}</option>`).join('');}
+function navegar(view){
+ for(const [id,name] of [['designersScreen','team'],['trackerScreen','tracker'],['pricingScreen','pricing']])$('#'+id).hidden=view!==name;
+ $('#navEquipo').classList.toggle('active',view!=='pricing');$('#btnPrecios').classList.toggle('active',view==='pricing');
+}
+function pintarPrecios(){
+ const q=$('#clientSearch').value.trim().toLowerCase();
+ $('#pricingList').innerHTML=clients.filter(c=>c.nombre.toLowerCase().includes(q)).map(c=>`<button type="button" class="price-row" data-client="${c.id}"><span class="client-name"><span class="client-initial">${esc(c.nombre.slice(0,1))}</span><b>${esc(c.nombre)}</b></span><span class="base-price"><small>PRECIO BASE</small><b>${c.base==null?'Sin configurar':money(c.base)}</b></span><span class="rate-pills">${['sketch','imagen','full'].map(k=>`<span><small>${k.toUpperCase()}</small><b>${c[k]==null?'—':c[k]+'%'}</b></span>`).join('')}</span><span class="price-edit">Editar</span></button>`).join('')||'<div class="empty muted">No hay clientes que coincidan.</div>';
+}
+async function abrirPrecios(){navegar('pricing');$('#pricingError').hidden=true;try{await cargarClientes();pintarPrecios();}catch(e){mostrarError('#pricingError',e.message);}}
+$('#btnPrecios').addEventListener('click',abrirPrecios);
+$('#navEquipo').addEventListener('click',mostrarDisenadores);
+$('#clientSearch').addEventListener('input',pintarPrecios);
+function abrirTarifa(id){const c=clients.find(c=>c.id===id);if(!c)return;const f=$('#tariffForm');f.reset();for(const k of ['id','revision','base','sketch','imagen','full'])f.elements.namedItem(k).value=c[k]??'';$('#tariffTitle').textContent=c.nombre;$('#tariffError').hidden=true;previewTarifa();$('#dlgTarifa').showModal();}
+$('#pricingList').addEventListener('click',e=>{const row=e.target.closest('[data-client]');if(row)abrirTarifa(row.dataset.client);});
+function previewTarifa(){const f=$('#tariffForm');for(const k of ['sketch','imagen','full'])$('#preview-'+k).textContent=f.elements.base.value!==''&&f.elements[k].value!==''?money(Math.round(+f.elements.base.value * +f.elements[k].value)/100):'Sin configurar';}
+$('#tariffForm').addEventListener('input',previewTarifa);
+$('#tariffForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('[type=submit]');btn.disabled=true;$('#tariffError').hidden=true;try{const body={revision:+f.elements.revision.value};for(const k of ['base','sketch','imagen','full'])body[k]=f.elements[k].value===''?null:+f.elements[k].value;await api('/clients/'+f.elements.id.value,{method:'PUT',body});$('#dlgTarifa').close();await abrirPrecios();}catch(err){mostrarError('#tariffError',err.message);}finally{btn.disabled=false;}});
+$('#btnAddClient').addEventListener('click',()=>{$('#clientForm').reset();$('#clientError').hidden=true;$('#dlgClient').showModal();});
+$('#clientForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('[type=submit]');btn.disabled=true;try{const r=await api('/clients',{method:'POST',body:{nombre:f.elements.nombre.value.trim()}});$('#dlgClient').close();await abrirPrecios();abrirTarifa(r.id);}catch(err){mostrarError('#clientError',err.message);}finally{btn.disabled=false;}});
 
 /* ---------- sesión ---------- */
 async function iniciar() {
@@ -70,7 +89,7 @@ function mostrarLogin() {
   loadGeneration++; user = null; rol = null; items = []; verLista = []; selectedDesigner = null; designers = [];
   cargando = false; loadingScope = null;
   $('#grid').replaceChildren(); $('#designersGrid').replaceChildren(); $('#whoName').textContent = ''; $('#whoAvatar').replaceChildren();
-  $('#login').hidden = false; $('#app').hidden = true; $('#trackerScreen').hidden = true; $('#designersScreen').hidden = true;
+  clients=[];$('#pricingScreen').hidden=true;$('#login').hidden = false; $('#app').hidden = true; $('#trackerScreen').hidden = true; $('#designersScreen').hidden = true;
 }
 async function cargarDisenadores() {
   if (designersLoading || !user || rol !== 'encargado') return;
@@ -79,7 +98,7 @@ async function cargarDisenadores() {
     const data = await api('/designers');
     if (!user || user.id !== accountId || rol !== 'encargado') return;
     designers = data.designers;
-    $('#designersGrid').innerHTML = designers.map(d => `<button class="designer-card" type="button" data-designer="${d.id}">${avatarHtml(d, true)}<b>${esc(d.nombre || d.username)}</b><small>Ver miniaturas</small></button>`).join('') || '<p class="muted">Todavía no hay diseñadores.</p>';
+    $('#designersGrid').innerHTML = designers.map(d => `<button class="designer-card" type="button" data-designer="${d.id}">${avatarHtml(d, true)}<span class="designer-card-name"><b>${esc(d.nombre || d.username)}</b><small>@${esc(d.username)}</small></span><div class="designer-card-stats"><span><b>${d.stats?.total||0}</b><small>Miniaturas</small></span><span><b>${money(d.stats?.pendiente||0)}</b><small>Por pagar</small></span><span><b>${d.stats?.sinprecio||0}</b><small>Sin precio</small></span></div><span class="designer-card-link">Ver miniaturas</span></button>`).join('') || '<p class="muted">Todavía no hay diseñadores.</p>';
     $('#designersError').hidden = true;
     if (selectedDesigner) {
       const updated = designers.find(d => d.id === selectedDesigner.id);
@@ -90,18 +109,20 @@ async function cargarDisenadores() {
 }
 async function mostrarDisenadores() {
   selectedDesigner = null; limpiarLista();
-  $('#trackerScreen').hidden = true; $('#designersScreen').hidden = false;
+  navegar('team');
   await cargarDisenadores();
 }
 async function entrar(u) {
   user = u; rol = u.rol; selectedDesigner = null; renderPerfil();
+  $('#managerNav').hidden=rol!=='encargado';$('#quickFooter').hidden=rol!=='disenador';$('#trackerTitle').textContent=rol==='disenador'?'Tus miniaturas':'Miniaturas del equipo';
+  await cargarClientes();
   $('#btnNueva').hidden = rol !== 'disenador';
   $('#login').hidden = true; $('#app').hidden = false;
   $('#designerContext').hidden = rol !== 'encargado';
   if (rol === 'encargado') await mostrarDisenadores();
   else {
     selectedDesigner = u; limpiarLista();
-    $('#designersScreen').hidden = true; $('#trackerScreen').hidden = false;
+    navegar('tracker');
     await cargar();
   }
 }
@@ -110,7 +131,7 @@ $('#designersGrid').addEventListener('click', async e => {
   const designer = designers.find(d => d.id === card.dataset.designer); if (!designer) return;
   selectedDesigner = designer; limpiarLista();
   $('#activeDesigner').innerHTML = avatarHtml(designer) + `<b>${esc(designer.nombre || designer.username)}</b>`;
-  $('#designersScreen').hidden = true; $('#trackerScreen').hidden = false;
+  navegar('tracker');
   await cargar();
 });
 $('#btnCambiarDesigner').addEventListener('click', mostrarDisenadores);
@@ -246,8 +267,8 @@ function pintar() {
       <div class="card-cover"><img class="thumb" loading="lazy" src="${esc(imgUrl(m.imagen_path))}" alt="">${versionsBadge(m)}</div>
       <div class="info"><h3>${esc(m.titulo)}</h3>
         <div class="meta"><span>${esc(m.cliente)}</span>
-        <span class="badge ${s}">${s === 'sinprecio' ? ETIQ[s] : money(p.monto)}</span></div>
-        <span class="payment-stage">${estadoConfirmacion(p)}</span></div></button>`;
+        <span class="badge ${s}" aria-label="${ETIQ[s]}: ${p?.monto==null?'Sin precio':money(p.monto)}">${s === 'sinprecio' ? ETIQ[s] : money(p.monto)}</span></div>
+        <div class="card-bottom"><time datetime="${esc(m.fecha)}">${fmtFecha(m.fecha)}</time><span class="stage-tag">${esc(stageLabel(m))}</span></div></div></button>`;
   }).join('');
   const vacio = $('#vacio');
   vacio.hidden = verLista.length > 0;
@@ -265,56 +286,19 @@ $('#grid').addEventListener('click', e => { const c = e.target.closest('.card');
 function abrirDetalle(id) {
   const m = items.find(x => x.id === id); if (!m) return;
   const p = pagoDe(m) || {};
-  const puedeEditarPago = rol === 'encargado' || user.is_admin;
-  const pagoHtml = puedeEditarPago ? `
-    <form class="pago" id="formPago">
-      <h3>Pago</h3>
-      <div class="row">
-        <label>Monto <input type="number" name="monto" min="0" step="0.01" inputmode="decimal" value="${p.monto ?? ''}" required></label>
-        <label>Fecha de pago <input type="date" name="fecha_pago" value="${p.fecha_pago || lastDayOfMonth()}"></label>
-      </div>
-      <p class="muted">Guardar el monto no confirma el pago. La fecha sugerida es el último día de este mes y puedes cambiarla.</p>
-      <label>Nota <small class="muted">(opcional)</small> <textarea name="nota" rows="2">${esc(p.nota)}</textarea></label>
-      <p class="error" id="pagoError" hidden></p>
-      <div class="actions"><span class="spacer"></span><button class="btn ghost" type="button" data-cerrar>Cerrar</button><button class="btn primary" type="submit">Guardar monto y fecha</button></div>
-    </form>` : `
-    <div class="pago"><h3>Pago</h3>
-      <dl class="facts">
-        <div><dt>Monto</dt><dd>${p.monto != null ? money(p.monto) : 'Aún sin precio'}</dd></div>
-        <div><dt>Estado</dt><dd>${ETIQ[estado(m)]}</dd></div>
-        <div><dt>Fecha de pago</dt><dd>${fmtFecha(p.fecha_pago)}</dd></div>
-      </dl>
-      ${p.nota ? `<div><small class="muted">Nota</small><br>${esc(p.nota)}</div>` : ''}
-      <div class="actions"><span class="spacer"></span>
-        <button class="btn ghost" type="button" data-cerrar>Cerrar</button></div>
-    </div>`;
-  $('#detalle').innerHTML = `
-    <section id="versionGallery" class="version-gallery" aria-label="Versiones de la miniatura">
-      <div class="gallery-main">
-        <img id="versionMain" class="big" src="${esc(imgUrl(m.imagen_path))}" alt="${esc(m.titulo)} · versión 1">
-        ${versionesDe(m).length > 1 ? `<button id="versionPrev" class="gallery-arrow gallery-prev" type="button" aria-label="Versión anterior">‹</button><button id="versionNext" class="gallery-arrow gallery-next" type="button" aria-label="Versión siguiente">›</button><span id="versionPosition" class="gallery-position">1 / ${versionesDe(m).length}</span>` : ''}
-      </div>
-      ${versionesDe(m).length > 1 ? `<div id="versionTabs" class="version-tabs" role="tablist" aria-label="Elegir versión">${versionesDe(m).map((image,index)=>`<button class="version-tab" type="button" role="tab" aria-selected="${index===0}" data-version="${index}"><img src="${esc(imgUrl(image))}" alt="" loading="lazy"><span>Versión ${index+1}</span></button>`).join('')}</div>` : ''}
-    </section>
-    <div><h2>${esc(m.titulo)}</h2><span class="muted">${esc(m.cliente)}</span></div>
-    <dl class="facts">
-      <div><dt>Fecha</dt><dd>${fmtFecha(m.fecha)}</dd></div>
-      ${m.revisiones != null ? `<div><dt>Revisiones</dt><dd>${m.revisiones}</dd></div>` : ''}
-      ${m.link_video ? `<div><dt>Video</dt><dd><a href="${esc(m.link_video)}" target="_blank" rel="noopener">Abrir en YouTube</a></dd></div>` : ''}
-    </dl>
-    ${m.notas ? `<div><small class="muted">Notas del diseñador</small><br>${esc(m.notas)}</div>` : ''}
-    ${pagoHtml}
-    <section class="pago confirmation-panel">
-      <h3>Confirmación del pago</h3>
-      <p class="payment-rule">Solo aparece como pagada cuando ambas cuentas confirman el mismo monto y fecha.</p>
-      <dl class="facts"><div><dt>Monto guardado</dt><dd>${p.monto != null ? money(p.monto) : 'Sin monto'}</dd></div><div><dt>Fecha guardada</dt><dd>${fmtFecha(p.fecha_pago)}</dd></div></dl>
-      <div class="confirmation-states"><span>Diseñador: <b>${p.confirmado_disenador_at ? 'Confirmó' : 'Pendiente'}</b></span><span>Encargado: <b>${p.confirmado_encargado_at ? 'Confirmó' : 'Pendiente'}</b></span></div>
-      <p>${estadoConfirmacion(p)}</p>
-      <p id="confirmSaveFirst" class="muted" hidden>Guarda el monto y la fecha antes de confirmar.</p>
-      <p id="confirmError" class="error" hidden></p>
-      ${rol === 'disenador' ? '<button class="btn" type="button" id="btnEditar">Editar miniatura</button>' : ''}
-      <button id="btnConfirmarMini" class="btn ${miConfirmacion(p) ? 'ghost' : 'primary'}" type="button" ${p.monto == null ? 'disabled' : ''}>${miConfirmacion(p) ? 'Retirar mi confirmación' : 'Confirmar mi parte del pago'}</button>
-    </section>`;
+  const manager=rol==='encargado';
+  const pagoHtml=manager?`<form class="pago" id="formPago"><div class="section-heading"><h3>Importe del diseñador</h3><span class="badge ${estado(m)}">${p.monto==null?'Sin precio':money(p.monto)}</span></div>
+   <div class="row"><label>Modo de precio<select name="mode"><option value="automatico" ${p.origen==='automatico'||p.monto==null?'selected':''}>Automático por etapa</option><option value="manual" ${p.origen==='manual'&&p.monto!=null?'selected':''}>Importe manual</option></select></label><label>Etapa<select name="etapa"><option value="">Elige una etapa</option>${['SKETCH','IMAGEN','FULL'].map(k=>`<option ${m.etapa===k?'selected':''}>${k}</option>`).join('')}</select></label></div>
+   <label>Cliente<select name="client_id">${clientOptions(m.client_id)}</select></label>
+   <div id="manualFields" class="row"><label>Monto · MXN<input type="number" name="monto" min="0" max="999999999" step="0.01" value="${p.monto??''}"></label><label>Fecha de pago<input type="date" name="fecha_pago" value="${p.fecha_pago||lastDayOfMonth()}"></label></div>
+   <p id="autoPreview" class="auto-preview"></p><p class="muted">El diseñador confirma cuando recibe su pago.</p><p id="pagoError" class="error" hidden></p><div class="actions"><span class="spacer"></span><button class="btn primary" type="submit">Guardar</button></div></form>`:
+   `<section class="pago"><div class="payment-total"><div><small class="muted">TU IMPORTE · MXN</small><b class="amount ${estado(m)}">${p.monto==null?'Sin precio':money(p.monto)}</b></div><span class="stage-tag">${esc(stageLabel(m))}</span></div>
+   ${p.fecha_pago?`<p class="muted">Fecha de pago: ${fmtFecha(p.fecha_pago)}</p>`:''}
+   ${p.monto!=null?`<p id="confirmError" class="error" hidden></p><button id="btnConfirmarMini" class="btn ${p.pagado?'ghost':'success'}" type="button">${p.pagado?'Retirar confirmación':'✓ Confirmar que recibí el pago'}</button>`:''}</section>`;
+  $('#detalle').innerHTML=`<div class="dialog-heading"><span class="eyebrow">${manager?'REVISIÓN DE MINIATURA':'TU MINIATURA'}</span><button class="icon-close" type="button" data-cerrar aria-label="Cerrar">×</button></div>
+   <section id="versionGallery" class="version-gallery" aria-label="Versiones de la miniatura"><div class="gallery-main"><img id="versionMain" class="big" src="${esc(imgUrl(m.imagen_path))}" alt="${esc(m.titulo)} · versión 1">${versionesDe(m).length>1?`<button id="versionPrev" class="gallery-arrow gallery-prev" type="button" aria-label="Versión anterior">‹</button><button id="versionNext" class="gallery-arrow gallery-next" type="button" aria-label="Versión siguiente">›</button><span id="versionPosition" class="gallery-position">1 / ${versionesDe(m).length}</span>`:''}</div>
+   ${versionesDe(m).length>1?`<div id="versionTabs" class="version-tabs" role="tablist" aria-label="Elegir versión">${versionesDe(m).map((image,i)=>`<button class="version-tab" type="button" role="tab" aria-selected="${i===0}" data-version="${i}"><img src="${esc(imgUrl(image))}" alt=""><span>Versión ${i+1}</span></button>`).join('')}</div>`:''}</section>
+   <div><h2>${esc(m.titulo)}</h2><p class="muted detail-subtitle">${esc(m.cliente)} · ${fmtFecha(m.fecha)}</p></div>${pagoHtml}<div class="actions">${!manager?'<button class="btn ghost" type="button" id="btnEditar">Editar miniatura</button>':''}<span class="spacer"></span><button class="btn ghost" type="button" data-cerrar>Cerrar</button></div>`;
   const galleryImages = versionesDe(m); let galleryIndex = 0;
   function mostrarVersion(index) {
     galleryIndex = (index + galleryImages.length) % galleryImages.length;
@@ -331,45 +315,16 @@ function abrirDetalle(id) {
   });
   $('#dlgDetalle').showModal();
   $('#btnEditar')?.addEventListener('click', () => { $('#dlgDetalle').close(); abrirForm(m); });
-  const paymentForm = $('#formPago');
-  if (paymentForm) {
-    const initial = JSON.stringify(Object.fromEntries(new FormData(paymentForm)));
-    const confirmationButton = $('#btnConfirmarMini');
-    const suggestedDateNotSaved = p.monto != null && !p.fecha_pago;
-    function revisarCambiosPago() {
-      const dirty = suggestedDateNotSaved || JSON.stringify(Object.fromEntries(new FormData(paymentForm))) !== initial;
-      confirmationButton.disabled = p.monto == null || dirty;
-      $('#confirmSaveFirst').hidden = !dirty;
-    }
-    paymentForm.addEventListener('input', revisarCambiosPago);
-    revisarCambiosPago();
+  const paymentForm=$('#formPago');
+  if(paymentForm){
+   function preview(){const f=paymentForm.elements,auto=f.mode.value==='automatico';$('#manualFields').hidden=auto;f.monto.required=!auto;f.client_id.required=auto;f.etapa.required=auto;const c=clients.find(c=>c.id===f.client_id.value),percent=c?.[f.etapa.value.toLowerCase()];$('#autoPreview').hidden=!auto;$('#autoPreview').textContent=c?.base!=null&&percent!=null?`${money(c.base)} × ${percent}% = ${money(Math.round(c.base*percent)/100)}`:'Configura el precio del cliente y elige una etapa para asignar el monto.';}
+   paymentForm.addEventListener('input',preview);preview();
+   paymentForm.addEventListener('submit',async e=>{e.preventDefault();const f=paymentForm.elements,btn=paymentForm.querySelector('[type=submit]');btn.disabled=true;$('#pagoError').hidden=true;
+    try{const auto=f.mode.value==='automatico';await api('/miniaturas/'+m.id+(auto?'/automatico':'/pago'),{method:'PUT',body:auto?{client_id:f.client_id.value,etapa:f.etapa.value,revision:p.revision??null}:{monto:+f.monto.value,fecha_pago:f.fecha_pago.value||null,nota:p.nota||null,revision:p.revision??null}});$('#dlgDetalle').close();await cargar();}
+    catch(err){mostrarError('#pagoError',err.message);}finally{btn.disabled=false;}
+   });
   }
-  $('#formPago')?.addEventListener('submit', async e => {
-    e.preventDefault();
-    const f = e.target, btn = f.querySelector('[type=submit]');
-    btn.disabled = true;
-    try {
-      await api('/miniaturas/' + m.id + '/pago', {method:'PUT', body:{
-        monto: +f.monto.value, revision: p.revision ?? null,
-        fecha_pago: f.fecha_pago.value || null, nota: f.nota.value.trim() || null
-      }});
-      $('#dlgDetalle').close(); await cargar();
-    } catch (error) {
-      if (error.status === 409) { $('#dlgDetalle').close(); await cargar(); alert(error.message); }
-      else mostrarError('#pagoError', 'No se pudo guardar: ' + error.message);
-    }
-    finally { btn.disabled = false; }
-  });
-  $('#btnConfirmarMini').addEventListener('click', async e => {
-    const btn = e.target; btn.disabled = true; $('#confirmError').hidden = true;
-    try {
-      await api('/pagos/confirmar', {method:'POST', body:{items:[{id:m.id,revision:p.revision}],confirmed:!miConfirmacion(p)}});
-      $('#dlgDetalle').close(); await cargar();
-    } catch(error) {
-      if (error.status === 409) { $('#dlgDetalle').close(); await cargar(); alert(error.message); }
-      else mostrarError('#confirmError',error.message);
-    } finally {btn.disabled=false;}
-  });
+  $('#btnConfirmarMini')?.addEventListener('click',async e=>{const btn=e.target;btn.disabled=true;try{await api('/pagos/confirmar',{method:'POST',body:{items:[{id:m.id,revision:p.revision}],confirmed:!p.pagado}});$('#dlgDetalle').close();await cargar();}catch(err){mostrarError('#confirmError',err.message);}finally{btn.disabled=false;}});
 
 }
 
@@ -424,6 +379,7 @@ $('#quickForm').addEventListener('submit', async e => {
 });
 function actualizarAlVolver() {
   if (user && !document.hidden && !document.querySelector('dialog[open]')) {
+    if (rol === 'encargado' && !$('#pricingScreen').hidden) return;
     if (rol === 'encargado' && !selectedDesigner) cargarDisenadores();
     else cargar();
   }
@@ -460,16 +416,14 @@ function abrirForm(m) {
   $('#formTitulo').textContent = m ? 'Editar miniatura' : 'Nueva miniatura';
   $('#btnBorrar').hidden = !m;
   form.elements.namedItem('id').value = m?.id ?? ''; form.elements.namedItem('imagen_path').value = m?.imagen_path ?? '';
-  form.elements.namedItem('cliente').value = m?.cliente ?? ''; form.elements.namedItem('titulo').value = m?.titulo ?? '';
+  form.elements.namedItem('client_id').innerHTML=clientOptions(m?.client_id);const stage=form.querySelector('[name=etapa][value="'+(m?.etapa||'FULL')+'"]');if(stage)stage.checked=true; form.elements.namedItem('titulo').value = m?.titulo ?? '';
   form.elements.namedItem('fecha').value = m?.fecha ?? localDateKey();
-  form.elements.namedItem('revisiones').value = m?.revisiones ?? '';
-  form.elements.namedItem('link_video').value = m?.link_video ?? ''; form.elements.namedItem('notas').value = m?.notas ?? '';
   limpiarVersiones();
   draftVersions = m ? versionesDe(m).map(id=>({id,src:imgUrl(id)})) : [];
   pintarVersiones();
   $('#dlgForm').showModal();
 }
-$('#btnNueva').addEventListener('click', () => abrirForm(null));
+$('#btnNueva').addEventListener('click', async () => {try{await cargarClientes();abrirForm(null);}catch(err){alert(err.message);}});
 form.elements.namedItem('imagen').addEventListener('change', e => {agregarVersiones([...e.target.files]);e.target.value='';});
 $('#dlgForm').addEventListener('paste', e => {
   const files = [...(e.clipboardData?.files || [])].filter(x => x.type.startsWith('image/'));
@@ -483,11 +437,9 @@ form.addEventListener('submit', async e => {
   try {
     if (!draftVersions.length) throw new Error('Agrega al menos una imagen de la miniatura.');
     const pending = [...draftVersions];
-    const n = v => v === '' ? null : +v;
     const row = {
-      cliente: form.elements.namedItem('cliente').value.trim(), titulo: form.elements.namedItem('titulo').value.trim(), fecha: form.elements.namedItem('fecha').value,
-      revisiones: n(form.elements.namedItem('revisiones').value),
-      link_video: form.elements.namedItem('link_video').value.trim() || null, notas: form.elements.namedItem('notas').value.trim() || null
+      client_id: form.elements.namedItem('client_id').value, etapa:form.elements.namedItem('etapa').value,
+      titulo: form.elements.namedItem('titulo').value.trim(), fecha: form.elements.namedItem('fecha').value
     };
     const body = new FormData(); let uploadIndex = 0; row.versiones = [];
     for (const version of pending) {
@@ -517,10 +469,10 @@ $('#btnBorrar').addEventListener('click', async () => {
 /* ---------- varios ---------- */
 document.addEventListener('click', e => { if (e.target.closest('[data-cerrar]')) e.target.closest('dialog').close(); });
 $('#btnCsv').addEventListener('click', () => {
-  const cab = ['Fecha', 'Cliente', 'Título', 'Revisiones', 'Monto', 'Estado', 'Fecha de pago', 'Notas', 'Nota de pago'];
+  const cab = ['Fecha', 'Cliente', 'Título', 'Etapa', 'Monto MXN', 'Estado', 'Fecha de pago'];
   const cel = v => { let value=String(v ?? ''); if (/^[=+@\t\r-]/.test(value)) value="'"+value; return `"${value.replace(/"/g, '""')}"`; };
   const filas = verLista.map(m => { const p = pagoDe(m) || {};
-    return [m.fecha, m.cliente, m.titulo, m.revisiones, p.monto, ETIQ[estado(m)], p.fecha_pago, m.notas, p.nota].map(cel).join(','); });
+    return [m.fecha, m.cliente, m.titulo, m.etapa, p.monto, ETIQ[estado(m)], p.fecha_pago].map(cel).join(','); });
   const blob = new Blob(['\ufeff' + [cab.map(cel).join(','), ...filas].join('\n')], { type: 'text/csv;charset=utf-8' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'miniaturas.csv' });
   a.click(); URL.revokeObjectURL(a.href);
@@ -545,3 +497,4 @@ async function optimizarImagen(file) {
 }
 
 iniciar();
+

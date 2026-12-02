@@ -8,7 +8,7 @@ crypto.subtle.timingSafeEqual = (a,b) => timingSafeEqual(Buffer.from(a),Buffer.f
 const origin='https://tracker.test';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 function fixture(){
- const sql=new DatabaseSync(':memory:'); sql.exec(readFileSync(new URL('../schema.sql',import.meta.url),'utf8'));
+ const sql=new DatabaseSync(':memory:'); sql.exec(readFileSync(new URL('../schema.sql',import.meta.url),'utf8')); sql.prepare('INSERT INTO client_prices(id,nombre) VALUES(?,?)').run('11111111-1111-4111-8111-111111111111','Cliente');
  for(const [body,rol,isAdmin] of [[ownerBody,'disenador',1],[managerBody,'encargado',0],[otherDesignerBody,'disenador',0]]) {
   const salt=randomBytes(32).toString('hex');
   const input=createHmac('sha256','test-only-secret-not-for-deployment').update(body.password).digest();
@@ -31,7 +31,7 @@ const otherDesignerBody={username:'other_designer',nombre:'Otro diseñador',pass
 const managerBody={username:'manager_test',nombre:'Encargado',password:'manager-password-12345',rol:'encargado'};
 const sessionCookie=r=>r.headers.get('Set-Cookie').split(';')[0];
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jq3sAAAAASUVORK5CYII=','base64');
-function thumbnail(data={},bytes=png){const f=new FormData();f.set('datos',JSON.stringify({cliente:'Cliente',titulo:'Miniatura de prueba',fecha:'2026-11-22',minutos:45,revisiones:2,notas:'Registro de prueba',...data}));if(bytes)f.set('imagen',new Blob([bytes],{type:'image/png'}),'thumb.png');return f;}
+function thumbnail(data={},bytes=png){const f=new FormData();f.set('datos',JSON.stringify({client_id:'11111111-1111-4111-8111-111111111111',etapa:'FULL',cliente:'Cliente',titulo:'Miniatura de prueba',fecha:'2026-11-22',minutos:45,revisiones:2,notas:'Registro de prueba',...data}));if(bytes)f.set('imagen',new Blob([bytes],{type:'image/png'}),'thumb.png');return f;}
 
 test('cuentas, permisos, imágenes y pagos',async t=>{
  const {request,sql,env}=fixture(); let owner,manager,id,image;
@@ -55,8 +55,8 @@ test('cuentas, permisos, imágenes y pagos',async t=>{
   const r=await request('/api/login',{method:'POST',body:managerBody});assert.equal(r.status,200);manager=sessionCookie(r);
   assert.equal((await r.json()).user.rol,'encargado');
  });
- await t.test('validación de tamaño, contenido, fechas y enlaces',async()=>{
-  for(const [data,bytes,status] of [[{},Buffer.from('<svg>bad</svg>'),400],[{},new Uint8Array(750000),413],[{link_video:'javascript:alert(1)'},png,400],[{fecha:'2026-02-31'},png,400],[{minutos:-1},png,400]]){
+ await t.test('validación de tamaño, contenido, fechas, cliente y etapa',async()=>{
+  for(const [data,bytes,status] of [[{},Buffer.from('<svg>bad</svg>'),400],[{},new Uint8Array(750000),413],[{client_id:'missing'},png,400],[{fecha:'2026-02-31'},png,400],[{etapa:'INVALID'},png,400]]){
    assert.equal((await request('/api/miniaturas',{method:'POST',cookie:owner,body:thumbnail(data,bytes)})).status,status);
   }
   assert.equal(sql.prepare('SELECT count(*) n FROM images').get().n,0);
@@ -67,10 +67,11 @@ test('cuentas, permisos, imágenes y pagos',async t=>{
   const page=await (await request('/api/miniaturas?designer_id='+ownerId,{cookie:manager})).json();assert.equal(page.data.length,1);assert.equal(page.data[0].titulo,'Miniatura de prueba');image=page.data[0].imagen_path;
   const response=await request('/api/images/'+image,{cookie:manager});assert.equal(response.headers.get('Content-Type'),'image/png');assert.deepEqual(Buffer.from(await response.arrayBuffer()),png);
  });
- await t.test('el administrador o encargado establece monto sin marcar el pago como completado',async()=>{
+ await t.test('solo Cris establece monto sin marcar el pago como completado',async()=>{
   const body={monto:150.50,pagado:true,fecha_pago:'2026-11-30',nota:'Pago del mes'};
   assert.equal((await request('/api/miniaturas/'+id+'/pago',{method:'PUT',cookie:manager,body:{...body,monto:-1}})).status,400);
-  assert.equal((await request('/api/miniaturas/'+id+'/pago',{method:'PUT',cookie:owner,body})).status,200);
+  assert.equal((await request('/api/miniaturas/'+id+'/pago',{method:'PUT',cookie:owner,body})).status,403);
+  assert.equal((await request('/api/miniaturas/'+id+'/pago',{method:'PUT',cookie:manager,body})).status,200);
   const row=(await (await request('/api/miniaturas',{cookie:owner})).json()).data[0];
   assert.equal(row.pagos.pagado,false);assert.equal(row.pagos.monto,150.5);assert.equal(row.pagos.revision,1);
  });
@@ -78,18 +79,18 @@ test('cuentas, permisos, imágenes y pagos',async t=>{
   const body={items:[{id,revision:1}],confirmed:true,role:'encargado',confirmado_encargado_at:'forged'};
   for(let i=0;i<2;i++)assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:owner,body})).status,200);
   const p=(await (await request('/api/miniaturas?designer_id='+ownerId,{cookie:manager})).json()).data[0].pagos;
-  assert.ok(p.confirmado_disenador_at);assert.equal(p.confirmado_encargado_at,null);assert.equal(p.pagado,false);
+  assert.ok(p.confirmado_disenador_at);assert.equal(p.confirmado_encargado_at,null);assert.equal(p.pagado,true);
  });
- await t.test('solo con ambas confirmaciones se paga; retirar una lo devuelve a pendiente',async()=>{
+ await t.test('solo el diseñador confirma y puede retirar su confirmación',async()=>{
   const body={items:[{id,revision:1}],confirmed:true};
-  assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:manager,body})).status,200);
+  assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:manager,body})).status,403);
   assert.equal((await (await request('/api/miniaturas',{cookie:owner})).json()).data[0].pagos.pagado,true);
   assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:owner,body:{...body,confirmed:false}})).status,200);
   const p=(await (await request('/api/miniaturas',{cookie:owner})).json()).data[0].pagos;
-  assert.equal(p.pagado,false);assert.equal(p.confirmado_disenador_at,null);assert.ok(p.confirmado_encargado_at);
+  assert.equal(p.pagado,false);assert.equal(p.confirmado_disenador_at,null);assert.equal(p.confirmado_encargado_at,null);
   assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:owner,body})).status,200);
  });
- await t.test('cambiar monto o fecha exige dos confirmaciones nuevas y rechaza versiones anteriores',async()=>{
+ await t.test('cambiar monto o fecha exige una nueva confirmación del diseñador y rechaza versiones anteriores',async()=>{
   const base={monto:150.5,fecha_pago:'2026-11-30',nota:'Nota actualizada',revision:1};
   assert.equal((await request('/api/miniaturas/'+id+'/pago',{method:'PUT',cookie:manager,body:base})).status,200);
   let p=(await (await request('/api/miniaturas',{cookie:owner})).json()).data[0].pagos;assert.equal(p.pagado,true);assert.equal(p.revision,1);
@@ -101,7 +102,7 @@ test('cuentas, permisos, imágenes y pagos',async t=>{
   assert.equal((await request('/api/miniaturas/'+id+'/pago',{method:'PUT',cookie:manager,body:{...base,monto:200,fecha_pago:'2026-12-01',revision:2}})).status,200);
   assert.equal((await (await request('/api/miniaturas',{cookie:owner})).json()).data[0].pagos.revision,3);
  });
- await t.test('la confirmación rápida es atómica y permite confirmar varias minis desde ambas cuentas',async()=>{
+ await t.test('la confirmación rápida es atómica y permite confirmar varias minis del propio diseñador',async()=>{
   const extra=[];
   for(let i=0;i<3;i++){
    const r=await request('/api/miniaturas',{method:'POST',cookie:owner,body:thumbnail({titulo:'Lote '+i})});extra.push((await r.json()).id);
@@ -113,7 +114,7 @@ test('cuentas, permisos, imágenes y pagos',async t=>{
   assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:owner,body:{...body,items:[body.items[0],{id:extra[2],revision:1}]}})).status,409);
   assert.equal(sql.prepare('SELECT confirmado_disenador_at FROM pagos WHERE miniatura_id=?').get(extra[0]).confirmado_disenador_at,null);
   assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:owner,body:{...body,items:[body.items[0],body.items[0]]}})).status,400);
-  const results=await Promise.all([request('/api/pagos/confirmar',{method:'POST',cookie:owner,body}),request('/api/pagos/confirmar',{method:'POST',cookie:manager,body})]);assert.deepEqual(results.map(r=>r.status),[200,200]);
+  const results=await Promise.all([request('/api/pagos/confirmar',{method:'POST',cookie:owner,body}),request('/api/pagos/confirmar',{method:'POST',cookie:manager,body})]);assert.deepEqual(results.map(r=>r.status),[200,403]);
   for(const iid of extra.slice(0,2))assert.equal(sql.prepare('SELECT pagado FROM pagos WHERE miniatura_id=?').get(iid).pagado,1);
   for(const iid of extra)assert.equal((await request('/api/miniaturas/'+iid,{method:'DELETE',cookie:owner,body:{}})).status,200);
  });
@@ -198,7 +199,7 @@ test('los diseñadores están aislados incluso cuando uno es administrador',asyn
   assert.equal((await request('/api/miniaturas/'+minis[i]+'/pago',{method:'PUT',cookie:manager.cookie,body:{monto:100+i,fecha_pago:'2026-11-30'}})).status,200);
  }
  assert.equal((await request('/api/miniaturas?designer_id='+manager.user.id,{cookie:manager.cookie})).status,404);
- assert.equal((await request('/api/miniaturas/'+minis[1]+'/pago',{method:'PUT',cookie:a.cookie,body:{monto:999,revision:1}})).status,404);
+ assert.equal((await request('/api/miniaturas/'+minis[1]+'/pago',{method:'PUT',cookie:a.cookie,body:{monto:999,revision:1}})).status,403);
  const mixed={items:minis.map(id=>({id,revision:1})),confirmed:true};
  assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:a.cookie,body:mixed})).status,409);
  for(const id of minis) assert.equal(sql.prepare('SELECT confirmado_disenador_at FROM pagos WHERE miniatura_id=?').get(id).confirmado_disenador_at,null);
@@ -207,7 +208,7 @@ test('los diseñadores están aislados incluso cuando uno es administrador',asyn
   assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:current.cookie,body:{items:[{id:minis[1-i],revision:1}],confirmed:true}})).status,409);
   assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:current.cookie,body:{items:[{id:minis[i],revision:1}],confirmed:true}})).status,200);
  }
- assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:manager.cookie,body:mixed})).status,200);
+ assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:manager.cookie,body:mixed})).status,403);
  for(const current of [a,b]) {
   const page=await (await request('/api/miniaturas',{cookie:current.cookie})).json();assert.equal(page.data.length,1);assert.equal(page.data[0].pagos.pagado,true);
  }
@@ -245,7 +246,7 @@ test('crear una cuenta de diseñador requiere administrador y nunca concede sus 
 
 function multipleThumbnail(files=[png,png],data={}) {
  const form=new FormData();
- form.set('datos',JSON.stringify({cliente:'Cliente versiones',titulo:'Mini con alternativas',fecha:'2026-11-22',versiones:files.map((_,i)=>'new:'+i),...data}));
+ form.set('datos',JSON.stringify({client_id:'11111111-1111-4111-8111-111111111111',etapa:'FULL',cliente:'Cliente versiones',titulo:'Mini con alternativas',fecha:'2026-11-22',versiones:files.map((_,i)=>'new:'+i),...data}));
  files.forEach(bytes=>form.append('imagenes',new Blob([bytes],{type:'image/png'}),'version.png'));
  return form;
 }
@@ -260,7 +261,7 @@ test('varias versiones comparten miniatura y pago, y mantienen el aislamiento po
   for(const image of images){assert.equal((await request('/api/images/'+image,{cookie:owner.cookie})).status,200);assert.equal((await request('/api/images/'+image,{cookie:manager.cookie})).status,200);assert.equal((await request('/api/images/'+image,{cookie:other.cookie})).status,404);}
   const page=(await (await request('/api/miniaturas?designer_id='+owner.user.id,{cookie:manager.cookie})).json()).data;assert.equal(page.length,1);assert.deepEqual(page[0].imagenes,images);
   assert.equal((await request('/api/miniaturas/'+id+'/pago',{method:'PUT',cookie:manager.cookie,body:{monto:100,fecha_pago:'2026-11-30'}})).status,200);
-  for(const cookie of [owner.cookie,manager.cookie])assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie,body:{items:[{id,revision:1}],confirmed:true}})).status,200);
+  for(const cookie of [owner.cookie])assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie,body:{items:[{id,revision:1}],confirmed:true}})).status,200);
  });
  await t.test('agregar otra versión conserva el registro y su único pago',async()=>{
   const r=await request('/api/miniaturas/'+id,{method:'PUT',cookie:owner.cookie,body:multipleThumbnail([png],{versiones:[...images,'new:0']})});assert.equal(r.status,200);
@@ -304,4 +305,74 @@ test('la migración de versiones mantiene las portadas de las minis existentes',
  sql.exec(readFileSync(new URL('../migrations/0005-thumbnail-versions.sql',import.meta.url),'utf8'));
  const rows=sql.prepare('SELECT miniatura_id,imagen_id,orden FROM miniatura_imagenes ORDER BY miniatura_id').all();
  assert.deepEqual(rows.map(r=>({...r})),[{miniatura_id:'mini-a',imagen_id:'image-a',orden:0},{miniatura_id:'mini-b',imagen_id:'image-b',orden:0}]);sql.close();
+});
+
+test('tarifas automáticas, etapas, importes manuales y pagos confirmados',async()=>{
+ const {request,sql}=fixture();const a=await signIn(request,ownerBody),b=await signIn(request,otherDesignerBody),manager=await signIn(request,managerBody);
+ const cid='11111111-1111-4111-8111-111111111111';
+ const saveRate=(body,cookie=manager.cookie)=>request('/api/clients/'+cid,{method:'PUT',cookie,body});
+ const rate={base:200,sketch:20,imagen:60,full:100,revision:1};
+ for(const cookie of [a.cookie,b.cookie]){
+  assert.equal((await saveRate(rate,cookie)).status,403);
+  assert.equal((await request('/api/clients',{method:'POST',cookie,body:{nombre:'Injected'}})).status,403);
+  const visible=(await (await request('/api/clients',{cookie})).json()).clients[0];assert.equal(visible.base,undefined);assert.equal(visible.sketch,undefined);
+ }
+ for(const patch of [{base:-1},{sketch:101},{imagen:'40'},{full:null,base:1e10}])assert.equal((await saveRate({...rate,...patch})).status,400);
+ assert.equal((await saveRate(rate)).status,200);
+ assert.equal((await saveRate({...rate,base:999})).status,409);
+ const create=async(etapa,cookie=a.cookie)=>{const r=await request('/api/miniaturas',{method:'POST',cookie,body:thumbnail({etapa,monto:999999,confirmado_disenador_at:'forged'})});assert.equal(r.status,201);return (await r.json()).id;};
+ const read=id=>sql.prepare('SELECT * FROM pagos WHERE miniatura_id=?').get(id);
+ const sketch=await create('SKETCH'),image=await create('IMAGEN'),full=await create('FULL'),foreign=await create('FULL',b.cookie);
+ assert.deepEqual([sketch,image,full].map(id=>read(id).monto),[40,120,200]);
+ assert.equal(read(full).confirmado_disenador_at,null);assert.equal(read(full).origen,'automatico');
+ // Stage change uses persisted tariff, resets a previous receipt and rejects a stale confirmation.
+ assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:a.cookie,body:{items:[{id:sketch,revision:1}],confirmed:true}})).status,200);
+ assert.equal((await request('/api/miniaturas/'+sketch,{method:'PUT',cookie:a.cookie,body:thumbnail({etapa:'IMAGEN'},null)})).status,200);
+ assert.equal(read(sketch).monto,120);assert.equal(read(sketch).pagado,0);assert.equal(read(sketch).revision,2);
+ assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:a.cookie,body:{items:[{id:sketch,revision:1}],confirmed:true}})).status,409);
+ // Manager cannot acknowledge receipt; only owner can. Another designer cannot touch it.
+ assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:manager.cookie,body:{items:[{id:full,revision:1}],confirmed:true}})).status,403);
+ assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:b.cookie,body:{items:[{id:full,revision:1}],confirmed:true}})).status,409);
+ assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:a.cookie,body:{items:[{id:full,revision:1}],confirmed:true}})).status,200);
+ const manual=await create('FULL');
+ assert.equal((await request('/api/miniaturas/'+manual+'/pago',{method:'PUT',cookie:manager.cookie,body:{monto:73,fecha_pago:'2026-11-30',revision:1}})).status,200);
+ assert.equal((await saveRate({...rate,base:300,revision:2})).status,200);
+ assert.equal(read(sketch).monto,180);assert.equal(read(image).monto,180);assert.equal(read(full).monto,200);assert.equal(read(full).pagado,1);assert.equal(read(manual).monto,73);assert.equal(read(manual).origen,'manual');assert.equal(read(manual).fecha_pago,'2026-11-30');
+ assert.equal(read(foreign).monto,300);
+ // Editing image/title only never reprices an already received payment after a tariff change.
+ assert.equal((await request('/api/miniaturas/'+full,{method:'PUT',cookie:a.cookie,body:thumbnail({etapa:'FULL',titulo:'Nuevo título'},null)})).status,200);
+ assert.equal(read(full).monto,200);assert.equal(read(full).pagado,1);
+ assert.equal((await request('/api/miniaturas/'+full+'/automatico',{method:'PUT',cookie:manager.cookie,body:{client_id:cid,etapa:'FULL',revision:read(full).revision}})).status,200);
+ assert.equal(read(full).monto,200);assert.equal(read(full).pagado,1);
+ // Zero is a valid configured price and can be acknowledged.
+ assert.equal((await saveRate({...rate,base:300,sketch:0,revision:3})).status,200);
+ const zero=await create('SKETCH');assert.equal(read(zero).monto,0);
+ assert.equal((await request('/api/pagos/confirmar',{method:'POST',cookie:a.cookie,body:{items:[{id:zero,revision:1}],confirmed:true}})).status,200);assert.equal(read(zero).pagado,1);
+ // Missing percentage removes a pending automatic amount but preserves manual/received amounts.
+ assert.equal((await saveRate({...rate,base:300,imagen:null,revision:4})).status,200);assert.equal(read(image).monto,null);assert.equal(read(full).monto,200);assert.equal(read(manual).monto,73);
+ const version=read(manual).revision;
+ assert.equal((await request('/api/miniaturas/'+manual+'/automatico',{method:'PUT',cookie:a.cookie,body:{client_id:cid,etapa:'FULL',revision:version}})).status,403);
+ assert.equal((await request('/api/miniaturas/'+manual+'/automatico',{method:'PUT',cookie:manager.cookie,body:{client_id:cid,etapa:'FULL',revision:version}})).status,200);
+ assert.equal(read(manual).monto,300);assert.equal(read(manual).origen,'automatico');assert.equal(read(manual).revision,version+1);
+ assert.equal((await request('/api/miniaturas/'+manual+'/automatico',{method:'PUT',cookie:manager.cookie,body:{client_id:cid,etapa:'SKETCH',revision:version}})).status,409);
+ assert.equal(read(manual).monto,300);
+ sql.close();
+});
+
+test('migración de tarifas agrupa clientes y conserva todos los montos históricos',()=>{
+ const sql=new DatabaseSync(':memory:');
+ const old=readFileSync(new URL('../schema.sql',import.meta.url),'utf8').replace(/CREATE TABLE IF NOT EXISTS client_prices \([\s\S]*?\);\n/,'').replace(", client_id TEXT REFERENCES client_prices(id), etapa TEXT CHECK(etapa IN ('SKETCH','IMAGEN','FULL'))",'').replace(", origen TEXT NOT NULL DEFAULT 'manual' CHECK(origen IN ('manual','automatico'))",'');
+ sql.exec(old);
+ sql.exec("INSERT INTO users(id,username,nombre,rol,password_hash,salt) VALUES('u','user','User','disenador','x','x');INSERT INTO images VALUES('img','image/png',X'00');");
+ for(const [i,client] of ['Speedy','speedy','Memo lag','Memolag','Nose','nosexd'].entries()){
+  sql.prepare('INSERT INTO miniaturas(id,user_id,cliente,titulo,fecha,imagen_path) VALUES(?,?,?,?,?,?)').run('m'+i,'u',client,'T','2026-11-30','img');
+  sql.prepare('INSERT INTO pagos(miniatura_id,monto,pagado,fecha_pago,nota,updated_at,confirmado_disenador_at) VALUES(?,?,0,?,?,?,?)').run('m'+i,i*50,'2026-11-30','nota','now',i===1?'then':null);
+ }
+ const before=sql.prepare('SELECT miniatura_id,monto,fecha_pago,nota FROM pagos ORDER BY miniatura_id').all();
+ sql.exec(readFileSync(new URL('../migrations/0006-client-pricing.sql',import.meta.url),'utf8'));
+ assert.deepEqual(sql.prepare('SELECT miniatura_id,monto,fecha_pago,nota FROM pagos ORDER BY miniatura_id').all(),before);
+ assert.equal(sql.prepare('SELECT count(*) n FROM client_prices').get().n,4);
+ assert.equal(sql.prepare('SELECT count(*) n FROM miniaturas WHERE client_id IS NOT NULL AND etapa IS NULL').get().n,6);
+ assert.equal(sql.prepare("SELECT pagado FROM pagos WHERE miniatura_id='m1'").get().pagado,1);
+ assert.equal(sql.prepare("SELECT count(*) n FROM pagos WHERE origen='manual'").get().n,6);sql.close();
 });

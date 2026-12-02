@@ -5,8 +5,8 @@ Registro privado de miniaturas por diseñador, con panel de pagos para el encarg
 **Página:** https://thumbnail-tracker.ray-ofici4l.workers.dev/
 
 - **Diseñador:** crea, consulta, edita y elimina únicamente sus propias miniaturas. Esto también se aplica al diseñador administrador: no puede consultar las de otro diseñador.
-- **Encargado:** primero elige un diseñador en una pantalla de perfiles y después consulta sus minis y pagos. El administrador puede establecer montos solo en sus propias miniaturas. El encargado puede establecerlos para los diseñadores que gestiona. La fecha sugerida al abrir un pago sin fecha es el último día del mes actual y se puede editar.
-- **Ambas cuentas:** confirman por separado. Una miniatura solo aparece como pagada y suma al total pagado cuando el diseñador y el encargado confirmaron el mismo monto y fecha. Guardar un monto no equivale a confirmar.
+- **Encargado (Cris):** elige un diseñador para consultar sus minis y configura **Precio por cliente**. Solo Cris establece importes y tarifas.
+- **Diseñador:** sube imágenes, cliente, título, fecha y etapa (SKETCH, IMAGEN o FULL). Consulta su importe y confirma que recibió el pago. La confirmación de Cris ya no es necesaria.
 - Ambos consultan totales, buscan, filtran por cliente, pago o mes y exportan CSV. El periodo ofrece Todos los meses, Este mes, Mes anterior y Elegir mes (mes y año). Los totales y el CSV usan los registros filtrados por la fecha de la miniatura, no la del pago.
 - Las tres cuentas ya están creadas. Cada persona puede cambiar su contraseña desde su sesión.
 
@@ -32,21 +32,31 @@ Las versiones comparten un único registro, fecha, monto y confirmaciones de pag
 
 ## Perfiles y privacidad
 
-Al entrar, Cris ve botones con las fotos y nombres de los diseñadores. Al elegir uno se muestran únicamente sus registros; **Diseñadores** vuelve a la selección. La selección no se guarda al recargar, para comenzar siempre en la pantalla de perfiles.
+Al entrar, Cris ve botones con las fotos y nombres de los diseñadores. Al elegir uno se muestran únicamente sus registros; **Equipo** vuelve a la selección. La selección no se guarda al recargar, para comenzar siempre en la pantalla de perfiles.
 
-Los diseñadores entran directamente a su propia lista. La API verifica al propietario también al acceder a imágenes, editar, borrar, establecer montos y confirmar pagos. Los totales, búsquedas, filtros y CSV se limitan al diseñador seleccionado. Los permisos de administrador no permiten consultar ni confirmar las minis de otro diseñador.
+Los diseñadores entran directamente a su propia lista. La API verifica al propietario también al acceder a imágenes, editar, borrar y confirmar pagos. Los totales, búsquedas, filtros y CSV se limitan al diseñador seleccionado. Los permisos de administrador no permiten consultar ni confirmar las minis de otro diseñador.
 
 Cada cuenta cambia su foto desde el círculo **Mi perfil** de la barra superior. Se guarda una copia cuadrada de 256 × 256 píxeles para mostrarla como círculo. El servidor solo permite cambiar la foto de la propia sesión. Las fotos pueden verlas su propietario y el encargado; no son públicas. Se almacenan por separado de las miniaturas.
 
 La ruta administrativa `POST /api/designers` permite aprovisionar cuentas de diseñador con contraseñas derivadas en el servidor; exige una cuenta administradora y nunca asigna permisos de administrador a la cuenta nueva. No hay registro público.
 
-## Confirmaciones de pago
+## Precios por cliente y etapas
 
-El botón **Confirmar pagos rápido**, al final de la lista, permite seleccionar varias miniaturas del filtro actual sin abrirlas. Muestra la imagen, el título, el monto y si falta tu confirmación o la otra cuenta. Las miniaturas sin monto no se pueden confirmar. Desde el detalle también puedes confirmar tu parte o retirar tu confirmación.
+Cris configura para cada cliente un precio base en MXN y los porcentajes SKETCH, IMAGEN y FULL. Cada porcentaje representa el total que recibe el diseñador en esa etapa: **precio base × porcentaje / 100**, redondeado a dos decimales. Las etapas no se suman. Los campos sin configurar dejan el importe pendiente; 0 es un precio válido.
 
-Si cambia el monto o la fecha, se anulan ambas confirmaciones y cada cuenta debe volver a confirmar. Cambiar solo una nota mantiene las confirmaciones. El servidor comprueba la versión del pago antes de confirmar para evitar que se aprueben condiciones que la otra persona acaba de cambiar. Cada diseñador confirma únicamente sus propias miniaturas; Cris confirma la parte del encargado. Una cuenta administradora tampoco puede confirmar por otro diseñador.
+Los clientes existentes se agrupan por variantes conocidas del nombre y se ordenan alfabéticamente. Los diseñadores eligen el cliente al subir la mini. Solo Cris puede añadir clientes o cambiar tarifas; el diseñador nunca envía el importe calculado al servidor.
 
-Los listados abiertos se actualizan cada 15 segundos y al volver a la pestaña, siempre que no haya un diálogo abierto. Los totales y el estado del CSV utilizan las dos confirmaciones. Los pagos antiguos conservan su monto y fecha; si ya estaban marcados como pagados, se conserva la confirmación del encargado y se requiere la del diseñador.
+Una tarifa modificada actualiza las minis automáticas pendientes de ese cliente, respetando importes manuales y pagos recibidos. Cambiar la etapa o cliente de una mini automática recalcula su importe; si cambia el monto, se retira la confirmación anterior. Cambiar solo título, fecha o imágenes no recalcula el precio.
+
+Las minis anteriores conservan sus precios como importes manuales y no se les inventa una etapa. Cris puede abrir una mini y elegir **Automático por etapa** para incorporarla al cálculo, o establecer un importe manual excepcional. Los importes manuales sugieren el último día del mes actual como fecha de pago editable.
+
+## Confirmación de pago
+
+Solo el diseñador propietario confirma que recibió el pago. El monto amarillo indica que está asignado y pendiente; verde indica recibido. El botón verde aparece únicamente cuando hay monto, incluido $0. El detalle del diseñador permite consultar su importe, editar sus propios datos o retirar su confirmación, sin controles de precio de Cris.
+
+**Confirmar pagos rápido**, al final de la lista del diseñador, permite confirmar varias minis del filtro actual. El servidor comprueba todas las versiones antes de aplicar un lote. Cambiar el monto o la fecha de pago invalida la confirmación y las selecciones obsoletas se rechazan.
+
+Los listados se actualizan cada 15 segundos y al volver a la pestaña, salvo mientras hay un diálogo abierto. Los totales y CSV respetan el periodo, cliente y estado seleccionados. La migración mantiene las confirmaciones del diseñador que ya existían, sin inferir recibos a partir de una confirmación exclusiva de Cris.
 
 ## Datos e imágenes
 
@@ -76,6 +86,7 @@ El despliegue ya tiene su base creada, su esquema aplicado y `AUTH_PEPPER` confi
 
 El script usa la API oficial de Cloudflare, conserva los secretos existentes y habilita registros y trazas. `cloudflare-deployment.json` contiene únicamente identificadores y configuración pública. Nunca subas el token de Cloudflare ni `AUTH_PEPPER` a GitHub. No cambies `AUTH_PEPPER` sin un plan para restablecer las contraseñas, porque las cuentas existentes dependen de él.
 
-`schema.sql` contiene el esquema sin cuentas ni credenciales. `migrations/0002-username-login.sql` documenta el acceso con usuario y `migrations/0003-payment-confirmations.sql` añade las confirmaciones y versiones de pago a la base existente. `migrations/0004-designer-profiles.sql` añade las fotos de perfil y un índice por propietario. `migrations/0005-thumbnail-versions.sql` agrupa las imágenes por miniatura y conserva las portadas existentes como versión inicial. Los cambios futuros del esquema requieren una migración separada: publicar código no modifica la base automáticamente.
+`schema.sql` contiene el esquema sin cuentas ni credenciales. `migrations/0002-username-login.sql` documenta el acceso con usuario y `migrations/0003-payment-confirmations.sql` añade las confirmaciones y versiones de pago a la base existente. `migrations/0004-designer-profiles.sql` añade las fotos de perfil y un índice por propietario. `migrations/0005-thumbnail-versions.sql` agrupa las imágenes por miniatura y conserva las portadas existentes como versión inicial. `migrations/0006-client-pricing.sql` añade las tarifas y etapas, agrupa clientes existentes y adopta la confirmación exclusiva del diseñador. Aplícala una sola vez antes de desplegar esta versión sobre una base existente. Los cambios futuros del esquema requieren una migración separada: publicar código no modifica la base automáticamente.
 
 La copia abierta desde GitHub Pages redirige a la página oficial de Cloudflare para que las sesiones y las imágenes funcionen en el mismo dominio. Las actualizaciones en GitHub no se publican automáticamente: ejecuta el despliegue después de cambiar el código.
+

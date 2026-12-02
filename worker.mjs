@@ -83,6 +83,20 @@ function imageMime(bytes) {
  if (new TextDecoder().decode(bytes.slice(0,4))==='RIFF' && new TextDecoder().decode(bytes.slice(8,12))==='WEBP') return 'image/webp';
  fail(400, 'Usa una imagen PNG, JPG o WebP.');
 }
+function recalculate(env,filter,params=[],onlyPending=false,force=false) {
+ const changed='pagos.monto IS NOT excluded.monto';
+ return env.DB.prepare(`INSERT INTO pagos(miniatura_id,monto,pagado,fecha_pago,nota,updated_at,revision,origen)
+  SELECT m.id,ROUND(c.base * CASE m.etapa WHEN 'SKETCH' THEN c.sketch WHEN 'IMAGEN' THEN c.imagen WHEN 'FULL' THEN c.full END / 100.0,2),0,NULL,NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now'),1,'automatico'
+  FROM miniaturas m LEFT JOIN client_prices c ON c.id=m.client_id WHERE (${filter}) AND m.etapa IS NOT NULL
+   AND ((c.base IS NOT NULL AND CASE m.etapa WHEN 'SKETCH' THEN c.sketch WHEN 'IMAGEN' THEN c.imagen WHEN 'FULL' THEN c.full END IS NOT NULL) OR EXISTS(SELECT 1 FROM pagos p WHERE p.miniatura_id=m.id))
+  ON CONFLICT(miniatura_id) DO UPDATE SET monto=excluded.monto,origen='automatico',
+   confirmado_disenador_at=CASE WHEN ${changed} THEN NULL ELSE pagos.confirmado_disenador_at END,
+   confirmado_encargado_at=CASE WHEN ${changed} THEN NULL ELSE pagos.confirmado_encargado_at END,
+   pagado=CASE WHEN ${changed} THEN 0 ELSE pagos.pagado END,
+   revision=CASE WHEN ${changed} OR pagos.origen<>'automatico' THEN pagos.revision+1 ELSE pagos.revision END,
+   updated_at=CASE WHEN ${changed} OR pagos.origen<>'automatico' THEN excluded.updated_at ELSE pagos.updated_at END
+  WHERE ${force?'1':"pagos.origen='automatico'"} ${onlyPending?'AND pagos.confirmado_disenador_at IS NULL':''}`).bind(...params);
+}
 async function saveThumbnail(request, env, u, id) {
  requireRole(u, 'disenador');
  const old = id ? await env.DB.prepare('SELECT * FROM miniaturas WHERE id=? AND user_id=?').bind(id,u.id).first() : null;
@@ -90,8 +104,11 @@ async function saveThumbnail(request, env, u, id) {
  const bytes = await boundedBody(request, MAX_VERSIONS*IMAGE_LIMIT+50000);
  const form = await new Response(bytes, {headers:{'Content-Type':request.headers.get('Content-Type') || ''}}).formData().catch(()=>fail(400, 'Formulario inválido.'));
  let data; try { data=JSON.parse(form.get('datos')); if(!data || typeof data!=='object' || Array.isArray(data)) fail(400,'Datos inválidos.'); } catch { fail(400, 'Datos inválidos.'); }
- const values = [text(data.cliente,'Cliente',120,true),text(data.titulo,'Título',250,true),date(data.fecha,'Fecha',true),integer(data.minutos ?? old?.minutos,'Tiempo'),integer(data.revisiones,'Revisiones'),text(data.link_video,'Enlace',2000),text(data.notas,'Notas',5000)];
- if (values[5]) { let url; try {url=new URL(values[5]);} catch {fail(400,'Enlace inválido.');} if (!['https:','http:'].includes(url.protocol)) fail(400,'Usa un enlace HTTP o HTTPS.'); }
+ const clientId=text(data.client_id,'Cliente',36,true);
+ const client=await env.DB.prepare('SELECT id,nombre FROM client_prices WHERE id=?').bind(clientId).first();
+ if (!client) fail(400,'Selecciona un cliente de la lista.');
+ if (!['SKETCH','IMAGEN','FULL'].includes(data.etapa)) fail(400,'Elige SKETCH, IMAGEN o FULL.');
+ const values = [client.nombre,text(data.titulo,'Título',250,true),date(data.fecha,'Fecha',true),client.id,data.etapa];
  const oldImages=old ? (await env.DB.prepare('SELECT imagen_id FROM miniatura_imagenes WHERE miniatura_id=? ORDER BY orden').bind(id).all()).results.map(r=>r.imagen_id) : [];
  if (old && !oldImages.length) oldImages.push(old.imagen_path);
  const legacyFile=form.get('imagen');
@@ -126,13 +143,14 @@ async function saveThumbnail(request, env, u, id) {
  if (referencedUploads.size!==files.length) fail(400,'Hay imágenes nuevas sin asignar a una versión.');
  const imageId=finalImages[0],itemId=id || crypto.randomUUID();
  statements.push(old
-  ? env.DB.prepare('UPDATE miniaturas SET cliente=?,titulo=?,fecha=?,minutos=?,revisiones=?,link_video=?,notas=?,imagen_path=? WHERE id=?').bind(...values,imageId,itemId)
-  : env.DB.prepare('INSERT INTO miniaturas(cliente,titulo,fecha,minutos,revisiones,link_video,notas,imagen_path,id,user_id) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(...values,imageId,itemId,u.id));
+  ? env.DB.prepare('UPDATE miniaturas SET cliente=?,titulo=?,fecha=?,client_id=?,etapa=?,imagen_path=? WHERE id=?').bind(...values,imageId,itemId)
+  : env.DB.prepare('INSERT INTO miniaturas(cliente,titulo,fecha,client_id,etapa,imagen_path,id,user_id) VALUES(?,?,?,?,?,?,?,?)').bind(...values,imageId,itemId,u.id));
  if (old) statements.push(env.DB.prepare('DELETE FROM miniatura_imagenes WHERE miniatura_id=?').bind(itemId));
  finalImages.forEach((imageId,index)=>statements.push(env.DB.prepare('INSERT INTO miniatura_imagenes(miniatura_id,imagen_id,orden) VALUES(?,?,?)').bind(itemId,imageId,index)));
  for (const removed of oldImages.filter(imageId=>!finalImages.includes(imageId))) {
   statements.push(env.DB.prepare('DELETE FROM images WHERE id=? AND NOT EXISTS(SELECT 1 FROM miniaturas WHERE imagen_path=?) AND NOT EXISTS(SELECT 1 FROM miniatura_imagenes WHERE imagen_id=?)').bind(removed,removed,removed));
  }
+ if(!old || old.client_id!==client.id || old.etapa!==data.etapa) statements.push(recalculate(env,'m.id=?',[itemId]));
  await env.DB.batch(statements);
  return json({id:itemId}, old?200:201);
 }
@@ -184,7 +202,9 @@ async function api(request, env) {
   const rows=u.rol==='encargado'
    ? (await env.DB.prepare(query+' ORDER BY created_at,id').all()).results
    : (await env.DB.prepare(query+' AND id=?').bind(u.id).all()).results;
-  return json({designers:rows.map(publicUser)});
+  if(u.rol!=='encargado')return json({designers:rows.map(publicUser)});
+  const stats=(await env.DB.prepare("SELECT m.user_id,COUNT(*) AS total,SUM(CASE WHEN p.monto IS NULL THEN 1 ELSE 0 END) AS sinprecio,SUM(CASE WHEN p.confirmado_disenador_at IS NULL THEN COALESCE(p.monto,0) ELSE 0 END) AS pendiente FROM miniaturas m LEFT JOIN pagos p ON p.miniatura_id=m.id GROUP BY m.user_id").all()).results;
+  return json({designers:rows.map(r=>({...publicUser(r),stats:stats.find(s=>s.user_id===r.id)||{total:0,sinprecio:0,pendiente:0}}))});
  }
  if (path==='/api/designers' && method==='POST') {
   if (!u.is_admin) fail(403,'Solo el administrador puede crear cuentas de diseñador.');
@@ -219,6 +239,50 @@ async function api(request, env) {
   if (!row) fail(404,'Foto no encontrada.');
   return new Response(method==='HEAD'?null:new Uint8Array(row.data),{headers:{'Content-Type':row.mime,'Cache-Control':'private, no-store','Content-Disposition':'inline'}});
  }
+ if (path==='/api/clients' && method==='GET') {
+  const columns=u.rol==='encargado'?'*':'id,nombre';
+  return json({clients:(await env.DB.prepare('SELECT '+columns+' FROM client_prices ORDER BY nombre COLLATE NOCASE').all()).results});
+ }
+ if (path==='/api/clients' && method==='POST') {
+  requireRole(u,'encargado');const b=await bodyJson(request),nombre=text(b.nombre,'Nombre',120,true),id=crypto.randomUUID();
+  if(await env.DB.prepare('SELECT id FROM client_prices WHERE nombre=? COLLATE NOCASE').bind(nombre).first()) fail(409,'Ese cliente ya existe.');
+  await env.DB.prepare('INSERT INTO client_prices(id,nombre) VALUES(?,?)').bind(id,nombre).run();return json({id},201);
+ }
+ const tariff=path.match(/^\/api\/clients\/([a-f0-9-]{36})$/);
+ if (tariff && method==='PUT') {
+  requireRole(u,'encargado');const b=await bodyJson(request);
+  for(const k of ['base','sketch','imagen','full']) {
+   if(b[k]!==null && (typeof b[k]!=='number'||!Number.isFinite(b[k])||b[k]<0||b[k]>(k==='base'?999999999:100))) fail(400,'Precio o porcentaje inválido.');
+  }
+  if(!Number.isSafeInteger(b.revision)||b.revision<1) fail(400,'Versión de tarifa inválida.');
+  // Batch is atomic: stale writes abort before any pending mini is recalculated.
+  const r=await env.DB.batch([
+   env.DB.prepare('UPDATE client_prices SET base=?,sketch=?,imagen=?,full=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').bind(b.base,b.sketch,b.imagen,b.full,new Date().toISOString(),tariff[1],b.revision),
+   recalculate(env,'m.client_id=? AND EXISTS(SELECT 1 FROM client_prices c WHERE c.id=m.client_id AND c.revision=?)',[tariff[1],b.revision+1],true)
+  ]);
+  if(!r[0].meta.changes) fail(409,'La tarifa cambió. Abre el cliente nuevamente.');
+  return json({ok:true});
+ }
+ const automatic=path.match(/^\/api\/miniaturas\/([a-f0-9-]{36})\/automatico$/);
+ if(automatic && method==='PUT') {
+  requireRole(u,'encargado');const b=await bodyJson(request);
+  const m=await env.DB.prepare('SELECT * FROM miniaturas WHERE id=?').bind(automatic[1]).first();
+  if(!m)fail(404,'La miniatura no existe.');
+  const client=await env.DB.prepare('SELECT id,nombre FROM client_prices WHERE id=?').bind(text(b.client_id,'Cliente',36,true)).first();
+  if(!client || !['SKETCH','IMAGEN','FULL'].includes(b.etapa))fail(400,'Selecciona cliente y etapa.');
+  const p=await env.DB.prepare('SELECT * FROM pagos WHERE miniatura_id=?').bind(m.id).first();
+  if((p?.revision??null)!==(b.revision??null))fail(409,'El pago cambió. Abre la miniatura nuevamente.');
+  if(p?.origen==='automatico' && p.confirmado_disenador_at && m.client_id===client.id && m.etapa===b.etapa)return json({ok:true});
+  // Both statements carry the current revision guard, so concurrent confirmations/edits are safe.
+  const guard='((? IS NULL AND NOT EXISTS(SELECT 1 FROM pagos WHERE miniatura_id=?)) OR EXISTS(SELECT 1 FROM pagos WHERE miniatura_id=? AND revision=?))';
+  const expected=b.revision??null;
+  const result=await env.DB.batch([
+   env.DB.prepare('UPDATE miniaturas SET client_id=?,cliente=?,etapa=? WHERE id=? AND '+guard).bind(client.id,client.nombre,b.etapa,m.id,expected,m.id,m.id,expected),
+   recalculate(env,'m.id=? AND '+guard,[m.id,expected,m.id,m.id,expected],false,true)
+  ]);
+  if(!result[0].meta.changes)fail(409,'El pago cambió. Abre la miniatura nuevamente.');
+  return json({ok:true});
+ }
  if (path==='/api/miniaturas' && method==='GET') {
   const offset=Number(url.searchParams.get('offset')||0); if (!Number.isSafeInteger(offset)||offset<0) fail(400,'Página inválida.');
   let designerId=u.id;
@@ -228,11 +292,11 @@ async function api(request, env) {
    if (!/^[a-f0-9-]{36}$/.test(requested) || !await env.DB.prepare("SELECT id FROM users WHERE id=? AND rol='disenador'").bind(requested).first()) fail(404,'Diseñador no encontrado.');
    designerId=requested;
   } else if (u.rol!=='disenador' || (requested && requested!==u.id)) fail(404,'Diseñador no encontrado.');
-  const rows=(await env.DB.prepare('SELECT m.*,(SELECT json_group_array(imagen_id) FROM (SELECT imagen_id FROM miniatura_imagenes WHERE miniatura_id=m.id ORDER BY orden)) AS imagenes_json,p.monto,p.pagado,p.fecha_pago,p.nota,p.updated_at,p.confirmado_disenador_at,p.confirmado_encargado_at,p.revision FROM miniaturas m LEFT JOIN pagos p ON p.miniatura_id=m.id WHERE m.user_id=? ORDER BY m.fecha DESC,m.created_at DESC,m.id LIMIT 201 OFFSET ?').bind(designerId,offset).all()).results;
+  const rows=(await env.DB.prepare('SELECT m.*,(SELECT json_group_array(imagen_id) FROM (SELECT imagen_id FROM miniatura_imagenes WHERE miniatura_id=m.id ORDER BY orden)) AS imagenes_json,p.monto,p.pagado,p.fecha_pago,p.nota,p.updated_at,p.confirmado_disenador_at,p.confirmado_encargado_at,p.revision,p.origen FROM miniaturas m LEFT JOIN pagos p ON p.miniatura_id=m.id WHERE m.user_id=? ORDER BY m.fecha DESC,m.created_at DESC,m.id LIMIT 201 OFFSET ?').bind(designerId,offset).all()).results;
   const more=rows.length>200; const data=rows.slice(0,200).map(row=>{
-   const {monto,pagado,fecha_pago,nota,updated_at,confirmado_disenador_at,confirmado_encargado_at,revision,imagenes_json,...m}=row;
+   const {monto,pagado,fecha_pago,nota,updated_at,confirmado_disenador_at,confirmado_encargado_at,revision,origen,imagenes_json,...m}=row;
    const imagenes=JSON.parse(imagenes_json || '[]');
-   return {...m,imagenes:imagenes.length?imagenes:[m.imagen_path],pagos:updated_at?{monto,pagado:monto!=null && !!confirmado_disenador_at && !!confirmado_encargado_at,fecha_pago,nota,updated_at,confirmado_disenador_at,confirmado_encargado_at,revision}:null};
+   return {...m,imagenes:imagenes.length?imagenes:[m.imagen_path],pagos:updated_at?{monto,pagado:monto!=null && !!confirmado_disenador_at,fecha_pago,nota,updated_at,confirmado_disenador_at,confirmado_encargado_at,revision,origen}:null};
   });
   return json({data,nextOffset:more?offset+200:null});
  }
@@ -250,7 +314,7 @@ async function api(request, env) {
   ]); return json({ok:true});
  }
  if (path==='/api/pagos/confirmar' && method==='POST') {
-  if (!['disenador','encargado'].includes(u.rol)) fail(403,'Tu cuenta no puede confirmar pagos.');
+  requireRole(u,'disenador');
   const b=await bodyJson(request);
   if (!Array.isArray(b.items) || b.items.length<1 || b.items.length>40 || typeof b.confirmed!=='boolean') fail(400,'Selecciona entre 1 y 40 miniaturas.');
   const ids=new Set(); const params=[];
@@ -258,14 +322,13 @@ async function api(request, env) {
    if (!item || typeof item.id!=='string' || !/^[a-f0-9-]{36}$/.test(item.id) || !Number.isSafeInteger(item.revision) || item.revision<1 || ids.has(item.id)) fail(400,'Selección de pagos inválida.');
    ids.add(item.id); params.push(item.id,item.revision);
   }
-  const own=u.rol==='disenador'?'confirmado_disenador_at':'confirmado_encargado_at';
-  const other=u.rol==='disenador'?'confirmado_encargado_at':'confirmado_disenador_at';
+  const own='confirmado_disenador_at';
   const values=b.items.map(()=>'(?,?)').join(','); const now=new Date().toISOString();
   // One statement validates every revision and applies the whole selection atomically.
-  // The authenticated role selects the column; an administrator cannot confirm for the other account.
+  // Only the authenticated designer can acknowledge their own payment.
   const result=await env.DB.prepare(`WITH expected(id,version) AS (VALUES ${values})
    UPDATE pagos SET ${own}=CASE WHEN ?=1 THEN ? ELSE NULL END,
-    pagado=CASE WHEN ?=1 AND ${other} IS NOT NULL AND monto IS NOT NULL THEN 1 ELSE 0 END,updated_at=?
+    pagado=CASE WHEN ?=1 AND monto IS NOT NULL THEN 1 ELSE 0 END,updated_at=?
    WHERE miniatura_id IN(SELECT id FROM expected) AND NOT EXISTS(
     SELECT 1 FROM expected e LEFT JOIN pagos p ON p.miniatura_id=e.id LEFT JOIN miniaturas m ON m.id=e.id
     WHERE p.revision IS NULL OR p.revision<>e.version OR p.monto IS NULL OR m.user_id IS NULL OR (?<>'encargado' AND m.user_id<>?)
@@ -275,7 +338,7 @@ async function api(request, env) {
  }
  const pay=path.match(/^\/api\/miniaturas\/([a-f0-9-]{36})\/pago$/);
  if (pay && method==='PUT') {
-  if (u.rol!=='encargado' && !u.is_admin) fail(403,'Solo el encargado o administrador puede establecer el monto.');
+  requireRole(u,'encargado');
   const b=await bodyJson(request);
   if (typeof b.monto!=='number' || !Number.isFinite(b.monto)||b.monto<0||b.monto>999999999) fail(400,'Monto inválido.');
   if (b.revision!=null && (!Number.isSafeInteger(b.revision)||b.revision<1)) fail(400,'Versión de pago inválida.');
@@ -285,7 +348,7 @@ async function api(request, env) {
   const result=await env.DB.prepare(`INSERT INTO pagos(miniatura_id,monto,pagado,fecha_pago,nota,updated_at)
    SELECT ?,?,0,?,?,? WHERE (? IS NULL AND NOT EXISTS(SELECT 1 FROM pagos WHERE miniatura_id=?))
     OR EXISTS(SELECT 1 FROM pagos WHERE miniatura_id=? AND revision=?)
-   ON CONFLICT(miniatura_id) DO UPDATE SET monto=excluded.monto,fecha_pago=excluded.fecha_pago,nota=excluded.nota,updated_at=excluded.updated_at,
+   ON CONFLICT(miniatura_id) DO UPDATE SET origen='manual',monto=excluded.monto,fecha_pago=excluded.fecha_pago,nota=excluded.nota,updated_at=excluded.updated_at,
     confirmado_disenador_at=CASE WHEN ${changed} THEN NULL ELSE pagos.confirmado_disenador_at END,
     confirmado_encargado_at=CASE WHEN ${changed} THEN NULL ELSE pagos.confirmado_encargado_at END,
     pagado=CASE WHEN ${changed} THEN 0 ELSE pagos.pagado END,
@@ -324,3 +387,4 @@ export default {
   return new Response(response.body,{status:response.status,headers});
  }
 };
+

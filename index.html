@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mis miniaturas</title>
+<title>Thumbnail Studio</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖼️</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +15,7 @@
 <!-- LOGIN -->
 <main id="login" class="login">
   <form id="loginForm" class="login-box">
-    <h1>Mis miniaturas</h1>
+    <div class="brand"><span class="brand-mark">▧</span><h1>Thumbnail<span>Studio</span></h1></div>
     <p class="muted">Inicia sesión para ver el registro.</p>
     <label>Usuario <input type="text" name="username" required autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="Tu usuario"></label>
     <label>Contraseña <input type="password" name="password" required autocomplete="current-password"></label>
@@ -27,7 +27,8 @@
 <!-- APP -->
 <div id="app" hidden>
   <header class="top">
-    <h1>Mis miniaturas</h1>
+    <div class="brand"><span class="brand-mark">▧</span><h1>Thumbnail<span>Studio</span></h1></div>
+    <nav id="managerNav" class="manager-nav" hidden><button id="navEquipo" class="nav-btn active" type="button">Equipo</button><button id="btnPrecios" class="nav-btn" type="button">Precio por cliente</button></nav>
     <div class="who">
       <button id="btnPerfil" class="profile-button" type="button" aria-label="Mi perfil"><span id="whoAvatar"></span></button>
       <span id="whoName"></span>
@@ -37,14 +38,21 @@
   </header>
 
   <section id="designersScreen" class="designer-screen" hidden>
-    <h2>¿De quién quieres ver las minis?</h2>
-    <p class="muted">Elige un diseñador para consultar sus miniaturas y pagos.</p>
+    <div class="page-intro"><div><span class="eyebrow">ESPACIO DE TRABAJO</span><h2>Tu equipo.<br><span class="soft">Todo en orden.</span></h2><p class="muted">Miniaturas, etapas y pagos. Elige un diseñador para empezar.</p></div><div class="workspace-seal"><span>THUMBNAIL STUDIO</span><b>Hecho para crear.</b><small>El trabajo claro. Las cuentas también.</small></div></div>
+    <div class="section-heading"><h3>Diseñadores</h3><span class="muted">Tu equipo creativo</span></div>
     <p id="designersError" class="error" hidden></p>
     <div id="designersGrid" class="designer-grid"></div>
   </section>
+  <section id="pricingScreen" class="pricing-screen" hidden>
+   <div class="page-intro"><div><span class="eyebrow">TARIFAS · MXN</span><h2>Precio por cliente</h2><p class="muted">Un precio base. Tres etapas. El monto se calcula solo.</p></div><button id="btnAddClient" class="btn primary" type="button">＋ Nuevo cliente</button></div>
+   <div class="pricing-explainer"><b>Así funciona</b><span>Precio base × porcentaje de la etapa = monto del diseñador.</span><span>SKETCH, IMAGEN y FULL son porcentajes totales, no se suman.</span></div>
+   <div class="section-heading"><h3>Clientes</h3><input id="clientSearch" type="search" placeholder="Buscar cliente…" aria-label="Buscar cliente"></div>
+   <p id="pricingError" class="error" hidden></p><div id="pricingList" class="pricing-list"></div>
+  </section>
   <section id="trackerScreen" hidden>
+  <div class="tracker-heading"><div><span class="eyebrow">REGISTRO CREATIVO</span><h2 id="trackerTitle">Tus miniaturas</h2></div><button id="btnNueva" class="btn primary" type="button" hidden>＋ Nueva miniatura</button></div>
   <div id="designerContext" class="designer-context" hidden>
-    <button id="btnCambiarDesigner" class="btn ghost" type="button">← Diseñadores</button>
+    <button id="btnCambiarDesigner" class="btn ghost" type="button">Equipo</button>
     <div id="activeDesigner" class="active-designer"></div>
   </div>
   <section class="stats" aria-label="Resumen">
@@ -55,7 +63,7 @@
   </section>
 
   <section class="toolbar">
-    <input id="q" type="search" placeholder="Buscar por título, cliente o nota…" aria-label="Buscar">
+    <input id="q" type="search" placeholder="Buscar miniatura…" aria-label="Buscar">
     <select id="fPeriodo" aria-label="Periodo">
       <option value="all">Todos los meses</option>
       <option value="this">Este mes</option>
@@ -71,15 +79,15 @@
       <option value="sinprecio">Sin precio</option>
     </select>
     <button id="btnCsv" class="btn ghost" type="button">Exportar CSV</button>
-    <button id="btnNueva" class="btn primary" type="button" hidden>Nueva miniatura</button>
+
   </section>
 
   <p id="periodoResumen" class="period-summary muted" role="status" aria-live="polite"></p>
   <div id="grid" class="grid"></div>
   <p id="vacio" class="muted empty" hidden></p>
-  <footer class="quick-payment-footer">
-    <p class="payment-rule">Para establecer una miniatura como pagada, el diseñador y el encargado deben confirmar el pago desde sus cuentas.</p>
-    <button id="btnPagoRapido" class="btn primary" type="button">Confirmar pagos rápido</button>
+  <footer id="quickFooter" class="quick-payment-footer">
+    <p class="payment-rule">¿Ya recibiste tu pago? Confírmalo aquí para mantener tus cuentas al día.</p>
+    <button id="btnPagoRapido" class="btn success" type="button">Confirmar pagos rápido</button>
   </footer>
   </section>
 </div>
@@ -98,14 +106,12 @@
     <small id="versionCount" class="muted">Hasta 10 versiones. La primera será la portada.</small>
     <div id="versionPreviews" class="version-previews"></div>
     <div class="row">
-      <label>Cliente <input name="cliente" list="listaClientes" required></label>
+      <label>Cliente <select name="client_id" required><option value="">Elige un cliente</option></select></label>
       <label>Fecha <input type="date" name="fecha" required></label>
     </div>
     <datalist id="listaClientes"></datalist>
     <label>Título <input name="titulo" required></label>
-    <label>Revisiones <small class="muted">(opcional)</small> <input type="number" name="revisiones" min="0" inputmode="numeric"></label>
-    <label>Enlace del video <small class="muted">(opcional)</small> <input type="url" name="link_video" placeholder="https://youtube.com/…"></label>
-    <label>Notas <small class="muted">(opcional)</small> <textarea name="notas" rows="2"></textarea></label>
+    <fieldset class="stage-field"><legend>Etapa de la miniatura</legend><div class="stage-options"><label><input type="radio" name="etapa" value="SKETCH" required><span>SKETCH<small>Boceto</small></span></label><label><input type="radio" name="etapa" value="IMAGEN"><span>IMAGEN<small>Imagen creada</small></span></label><label><input type="radio" name="etapa" value="FULL"><span>FULL<small>Mini completa</small></span></label></div></fieldset>
     <p id="formError" class="error" hidden></p>
     <div class="actions">
       <button id="btnBorrar" class="btn danger" type="button" hidden>Eliminar</button>
@@ -120,13 +126,24 @@
  <form id="quickForm" class="form">
   <h2>Confirmar pagos rápido</h2>
   <p class="muted" id="quickPeriod"></p>
-  <p class="payment-rule">Selecciona las minis cuyo pago confirmas. Solo se marcarán pagadas cuando la otra cuenta también confirme. Las que no tienen monto todavía no se pueden confirmar.</p>
+  <p class="payment-rule">Selecciona las minis cuyo pago confirmas. Al confirmar indicas que ya recibiste el pago. Las que no tienen monto todavía no se pueden confirmar.</p>
   <button id="btnQuickTodas" class="btn ghost" type="button">Seleccionar / quitar pendientes</button>
   <div id="quickList" class="quick-payment-list"></div>
   <p id="quickError" class="error" hidden></p>
   <div class="actions quick-actions"><button class="btn ghost" type="button" data-cerrar>Cerrar</button><button id="btnQuickConfirmar" class="btn primary" type="submit" disabled>Confirmar seleccionadas (0)</button></div>
  </form>
 </dialog>
+
+<dialog id="dlgTarifa"><form id="tariffForm" class="form">
+ <div class="dialog-heading"><div><span class="eyebrow">PRECIO POR CLIENTE</span><h2 id="tariffTitle"></h2></div><button class="icon-close" type="button" data-cerrar aria-label="Cerrar">×</button></div>
+ <input type="hidden" name="id"><input type="hidden" name="revision">
+ <label>Precio base · miniatura completa<input name="base" type="number" min="0" max="999999999" step="0.01" inputmode="decimal" placeholder="Sin configurar"></label>
+ <p class="muted">Todos los precios están en pesos mexicanos.</p>
+ <div class="tariff-stages"><label>SKETCH<div class="percent-input"><input name="sketch" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-sketch">Sin configurar</output></label><label>IMAGEN<div class="percent-input"><input name="imagen" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-imagen">Sin configurar</output></label><label>FULL<div class="percent-input"><input name="full" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-full">Sin configurar</output></label></div>
+ <p class="muted">Se actualizan las minis automáticas pendientes. Los importes manuales y los pagos ya confirmados se conservan.</p>
+ <p id="tariffError" class="error" hidden></p><div class="actions"><button class="btn ghost" type="button" data-cerrar>Cancelar</button><span class="spacer"></span><button class="btn primary" type="submit">Guardar tarifa</button></div>
+</form></dialog>
+<dialog id="dlgClient"><form id="clientForm" class="form"><h2>Nuevo cliente</h2><label>Nombre<input name="nombre" required maxlength="120" placeholder="Nombre del cliente"></label><p id="clientError" class="error" hidden></p><div class="actions"><button class="btn ghost" type="button" data-cerrar>Cancelar</button><button class="btn primary" type="submit">Crear cliente</button></div></form></dialog>
 
 <dialog id="dlgPerfil">
  <form id="profileForm" class="form">
@@ -154,3 +171,4 @@
 <script type="module" src="app.js"></script>
 </body>
 </html>
+

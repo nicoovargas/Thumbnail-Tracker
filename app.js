@@ -115,6 +115,8 @@ async function mostrarDisenadores() {
 }
 async function entrar(u) {
   user = u; rol = u.rol; selectedDesigner = null; renderPerfil();
+  $('#fPeriodo').value=rol==='disenador'?'this':'all';
+  $('#fMesLabel').hidden=true;
   $('#managerNav').hidden=rol!=='encargado';$('#quickFooter').hidden=rol!=='disenador';$('#trackerTitle').textContent=rol==='disenador'?'Tus miniaturas':'Miniaturas del equipo';
   await cargarClientes();
   $('#btnNueva').hidden = rol !== 'disenador';

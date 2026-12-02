@@ -317,17 +317,18 @@ test('tarifas automáticas, etapas, importes manuales y pagos confirmados',async
  const {request,sql}=fixture();const a=await signIn(request,ownerBody),b=await signIn(request,otherDesignerBody),manager=await signIn(request,managerBody);
  const cid='11111111-1111-4111-8111-111111111111';
  const saveRate=(body,cookie=manager.cookie)=>request('/api/clients/'+cid,{method:'PUT',cookie,body});
- const rate={base:200,sketch:20,imagen:60,full:100,revision:1};
+ const rate={base:200,sketch:20,imagen:60,medias:80,full:100,revision:1};
  for(const cookie of [a.cookie,b.cookie]){
   assert.equal((await saveRate(rate,cookie)).status,403);
   assert.equal((await request('/api/clients',{method:'POST',cookie,body:{nombre:'Injected'}})).status,403);
   const visible=(await (await request('/api/clients',{cookie})).json()).clients[0];assert.equal(visible.base,undefined);assert.equal(visible.sketch,undefined);
  }
- for(const patch of [{base:-1},{sketch:101},{imagen:'40'},{full:null,base:1e10}])assert.equal((await saveRate({...rate,...patch})).status,400);
+ for(const patch of [{medias:101},{base:-1},{sketch:101},{imagen:'40'},{full:null,base:1e10}])assert.equal((await saveRate({...rate,...patch})).status,400);
  assert.equal((await saveRate(rate)).status,200);
  assert.equal((await saveRate({...rate,base:999})).status,409);
  const create=async(etapa,cookie=a.cookie)=>{const r=await request('/api/miniaturas',{method:'POST',cookie,body:thumbnail({etapa,monto:999999,confirmado_disenador_at:'forged'})});assert.equal(r.status,201);return (await r.json()).id;};
  const read=id=>sql.prepare('SELECT * FROM pagos WHERE miniatura_id=?').get(id);
+ const half=await create('MEDIAS');assert.equal(read(half).monto,160);
  const sketch=await create('SKETCH'),image=await create('IMAGEN'),full=await create('FULL'),foreign=await create('FULL',b.cookie);
  assert.deepEqual([sketch,image,full].map(id=>read(id).monto),[40,120,200]);
  assert.equal(read(full).confirmado_disenador_at,null);assert.equal(read(full).origen,'automatico');
@@ -343,7 +344,7 @@ test('tarifas automáticas, etapas, importes manuales y pagos confirmados',async
  const manual=await create('FULL');
  assert.equal((await request('/api/miniaturas/'+manual+'/pago',{method:'PUT',cookie:manager.cookie,body:{monto:73,fecha_pago:'2026-11-30',revision:1}})).status,200);
  assert.equal((await saveRate({...rate,base:300,revision:2})).status,200);
- assert.equal(read(sketch).monto,180);assert.equal(read(image).monto,180);assert.equal(read(full).monto,200);assert.equal(read(full).pagado,1);assert.equal(read(manual).monto,73);assert.equal(read(manual).origen,'manual');assert.equal(read(manual).fecha_pago,'2026-11-30');
+ assert.equal(read(half).monto,240);assert.equal(read(sketch).monto,180);assert.equal(read(image).monto,180);assert.equal(read(full).monto,200);assert.equal(read(full).pagado,1);assert.equal(read(manual).monto,73);assert.equal(read(manual).origen,'manual');assert.equal(read(manual).fecha_pago,'2026-11-30');
  assert.equal(read(foreign).monto,300);
  // Editing image/title only never reprices an already received payment after a tariff change.
  assert.equal((await request('/api/miniaturas/'+full,{method:'PUT',cookie:a.cookie,body:thumbnail({etapa:'FULL',titulo:'Nuevo título'},null)})).status,200);
@@ -367,7 +368,7 @@ test('tarifas automáticas, etapas, importes manuales y pagos confirmados',async
 
 test('migración de tarifas agrupa clientes y conserva todos los montos históricos',()=>{
  const sql=new DatabaseSync(':memory:');
- const old=readFileSync(new URL('../schema.sql',import.meta.url),'utf8').replace(/CREATE TABLE IF NOT EXISTS client_prices \([\s\S]*?\);\n/,'').replace(", client_id TEXT REFERENCES client_prices(id), etapa TEXT CHECK(etapa IN ('SKETCH','IMAGEN','FULL'))",'').replace(", origen TEXT NOT NULL DEFAULT 'manual' CHECK(origen IN ('manual','automatico'))",'');
+ const old=readFileSync(new URL('../schema.sql',import.meta.url),'utf8').replace(/CREATE TABLE IF NOT EXISTS client_prices \([\s\S]*?\);\n/,'').replace(", client_id TEXT REFERENCES client_prices(id), etapa TEXT CHECK(etapa IN ('SKETCH','IMAGEN','MEDIAS','FULL'))",'').replace(", origen TEXT NOT NULL DEFAULT 'manual' CHECK(origen IN ('manual','automatico'))",'');
  sql.exec(old);
  sql.exec("INSERT INTO users(id,username,nombre,rol,password_hash,salt) VALUES('u','user','User','disenador','x','x');INSERT INTO images VALUES('img','image/png',X'00');");
  for(const [i,client] of ['Speedy','speedy','Memo lag','Memolag','Nose','nosexd'].entries()){
@@ -381,4 +382,25 @@ test('migración de tarifas agrupa clientes y conserva todos los montos históri
  assert.equal(sql.prepare('SELECT count(*) n FROM miniaturas WHERE client_id IS NOT NULL AND etapa IS NULL').get().n,6);
  assert.equal(sql.prepare("SELECT pagado FROM pagos WHERE miniatura_id='m1'").get().pagado,1);
  assert.equal(sql.prepare("SELECT count(*) n FROM pagos WHERE origen='manual'").get().n,6);sql.close();
+});
+test('la migración A MEDIAS conserva etapas, versiones, notas y pagos existentes',()=>{
+ const sql=new DatabaseSync(':memory:');
+ const old=readFileSync(new URL('../schema.sql',import.meta.url),'utf8').replace('medias REAL CHECK(medias>=0 AND medias<=100), ','').replace("'IMAGEN','MEDIAS','FULL'","'IMAGEN','FULL'");
+ sql.exec(old);sql.exec("INSERT INTO users(id,username,nombre,rol,password_hash,salt) VALUES('u','user','User','disenador','x','x');INSERT INTO images VALUES('img','image/png',X'00');INSERT INTO client_prices(id,nombre,base,full) VALUES('c','Cliente',200,100);");
+ for(const [i,stage] of [null,'SKETCH','IMAGEN','FULL'].entries()){
+  sql.prepare('INSERT INTO miniaturas(id,user_id,cliente,client_id,titulo,fecha,imagen_path,etapa,notas) VALUES(?,?,?,?,?,?,?,?,?)').run('m'+i,'u','Cliente','c','Mini','2026-12-01','img',stage,'Nota existente');
+  sql.prepare('INSERT INTO pagos(miniatura_id,monto,pagado,updated_at,revision,confirmado_disenador_at) VALUES(?,?,1,?,3,?)').run('m'+i,150,'now','confirmed');
+ }
+ sql.exec("INSERT INTO miniatura_imagenes VALUES('m1','img',0)");
+ const before={minis:sql.prepare('SELECT * FROM miniaturas ORDER BY id').all(),pagos:sql.prepare('SELECT * FROM pagos ORDER BY miniatura_id').all(),versions:sql.prepare('SELECT * FROM miniatura_imagenes').all(),clients:sql.prepare('SELECT id,base,full FROM client_prices').all()};
+ sql.exec(readFileSync(new URL('../migrations/0007-half-finished-stage.sql',import.meta.url),'utf8'));
+ for(const [table,key] of [['miniaturas','minis'],['pagos','pagos'],['miniatura_imagenes','versions']]){
+  const order=key==='minis'?' ORDER BY id':key==='pagos'?' ORDER BY miniatura_id':'';
+  assert.deepEqual(sql.prepare('SELECT * FROM '+table+order).all(),before[key]);
+ }
+ assert.deepEqual(sql.prepare('SELECT id,base,full FROM client_prices').all(),before.clients);
+ assert.equal(sql.prepare('SELECT medias FROM client_prices').get().medias,null);
+ sql.prepare("UPDATE miniaturas SET etapa='MEDIAS' WHERE id='m1'").run();
+ assert.equal(sql.prepare("SELECT etapa FROM miniaturas WHERE id='m1'").get().etapa,'MEDIAS');
+ assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);sql.close();
 });

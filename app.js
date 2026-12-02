@@ -37,7 +37,8 @@ function estadoConfirmacion(p) {
   return p.pagado ? 'Pago recibido' : 'Pendiente de recibir';
 }
 let clients=[];
-const stageLabel=m=>m.etapa||'Sin etapa';
+const stageName=k=>k==='MEDIAS'||k==='medias'?'A MEDIAS':k;
+const stageLabel=m=>stageName(m.etapa)||'Sin etapa';
 async function cargarClientes(){const data=await api('/clients');clients=data.clients;}
 function clientOptions(id){return '<option value="">Elige un cliente</option>'+clients.map(c=>`<option value="${c.id}" ${id===c.id?'selected':''}>${esc(c.nombre)}</option>`).join('');}
 function navegar(view){
@@ -46,17 +47,17 @@ function navegar(view){
 }
 function pintarPrecios(){
  const q=$('#clientSearch').value.trim().toLowerCase();
- $('#pricingList').innerHTML=clients.filter(c=>c.nombre.toLowerCase().includes(q)).map(c=>`<button type="button" class="price-row" data-client="${c.id}"><span class="client-name"><span class="client-initial">${esc(c.nombre.slice(0,1))}</span><b>${esc(c.nombre)}</b></span><span class="base-price"><small>PRECIO BASE</small><b>${c.base==null?'Sin configurar':money(c.base)}</b></span><span class="rate-pills">${['sketch','imagen','full'].map(k=>`<span><small>${k.toUpperCase()}</small><b>${c[k]==null?'—':c[k]+'%'}</b></span>`).join('')}</span><span class="price-edit">Editar</span></button>`).join('')||'<div class="empty muted">No hay clientes que coincidan.</div>';
+ $('#pricingList').innerHTML=clients.filter(c=>c.nombre.toLowerCase().includes(q)).map(c=>`<button type="button" class="price-row" data-client="${c.id}"><span class="client-name"><span class="client-initial">${esc(c.nombre.slice(0,1))}</span><b>${esc(c.nombre)}</b></span><span class="base-price"><small>PRECIO BASE</small><b>${c.base==null?'Sin configurar':money(c.base)}</b></span><span class="rate-pills">${['sketch','imagen','medias','full'].map(k=>`<span><small>${stageName(k.toUpperCase())}</small><b>${c[k]==null?'—':c[k]+'%'}</b></span>`).join('')}</span><span class="price-edit">Editar</span></button>`).join('')||'<div class="empty muted">No hay clientes que coincidan.</div>';
 }
 async function abrirPrecios(){navegar('pricing');$('#pricingError').hidden=true;try{await cargarClientes();pintarPrecios();}catch(e){mostrarError('#pricingError',e.message);}}
 $('#btnPrecios').addEventListener('click',abrirPrecios);
 $('#navEquipo').addEventListener('click',mostrarDisenadores);
 $('#clientSearch').addEventListener('input',pintarPrecios);
-function abrirTarifa(id){const c=clients.find(c=>c.id===id);if(!c)return;const f=$('#tariffForm');f.reset();for(const k of ['id','revision','base','sketch','imagen','full'])f.elements.namedItem(k).value=c[k]??'';$('#tariffTitle').textContent=c.nombre;$('#tariffError').hidden=true;previewTarifa();$('#dlgTarifa').showModal();}
+function abrirTarifa(id){const c=clients.find(c=>c.id===id);if(!c)return;const f=$('#tariffForm');f.reset();for(const k of ['id','revision','base','sketch','imagen','medias','full'])f.elements.namedItem(k).value=c[k]??'';$('#tariffTitle').textContent=c.nombre;$('#tariffError').hidden=true;previewTarifa();$('#dlgTarifa').showModal();}
 $('#pricingList').addEventListener('click',e=>{const row=e.target.closest('[data-client]');if(row)abrirTarifa(row.dataset.client);});
-function previewTarifa(){const f=$('#tariffForm');for(const k of ['sketch','imagen','full'])$('#preview-'+k).textContent=f.elements.base.value!==''&&f.elements[k].value!==''?money(Math.round(+f.elements.base.value * +f.elements[k].value)/100):'Sin configurar';}
+function previewTarifa(){const f=$('#tariffForm');for(const k of ['sketch','imagen','medias','full'])$('#preview-'+k).textContent=f.elements.base.value!==''&&f.elements[k].value!==''?money(Math.round(+f.elements.base.value * +f.elements[k].value)/100):'Sin configurar';}
 $('#tariffForm').addEventListener('input',previewTarifa);
-$('#tariffForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('[type=submit]');btn.disabled=true;$('#tariffError').hidden=true;try{const body={revision:+f.elements.revision.value};for(const k of ['base','sketch','imagen','full'])body[k]=f.elements[k].value===''?null:+f.elements[k].value;await api('/clients/'+f.elements.id.value,{method:'PUT',body});$('#dlgTarifa').close();await abrirPrecios();}catch(err){mostrarError('#tariffError',err.message);}finally{btn.disabled=false;}});
+$('#tariffForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('[type=submit]');btn.disabled=true;$('#tariffError').hidden=true;try{const body={revision:+f.elements.revision.value};for(const k of ['base','sketch','imagen','medias','full'])body[k]=f.elements[k].value===''?null:+f.elements[k].value;await api('/clients/'+f.elements.id.value,{method:'PUT',body});$('#dlgTarifa').close();await abrirPrecios();}catch(err){mostrarError('#tariffError',err.message);}finally{btn.disabled=false;}});
 $('#btnAddClient').addEventListener('click',()=>{$('#clientForm').reset();$('#clientError').hidden=true;$('#dlgClient').showModal();});
 $('#clientForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('[type=submit]');btn.disabled=true;try{const r=await api('/clients',{method:'POST',body:{nombre:f.elements.nombre.value.trim()}});$('#dlgClient').close();await abrirPrecios();abrirTarifa(r.id);}catch(err){mostrarError('#clientError',err.message);}finally{btn.disabled=false;}});
 
@@ -288,7 +289,7 @@ function abrirDetalle(id) {
   const p = pagoDe(m) || {};
   const manager=rol==='encargado';
   const pagoHtml=manager?`<form class="pago" id="formPago"><div class="section-heading"><h3>Importe del diseñador</h3><span class="badge ${estado(m)}">${p.monto==null?'Sin precio':money(p.monto)}</span></div>
-   <div class="row"><label>Modo de precio<select name="mode"><option value="automatico" ${p.origen==='automatico'||p.monto==null?'selected':''}>Automático por etapa</option><option value="manual" ${p.origen==='manual'&&p.monto!=null?'selected':''}>Importe manual</option></select></label><label>Etapa<select name="etapa"><option value="">Elige una etapa</option>${['SKETCH','IMAGEN','FULL'].map(k=>`<option ${m.etapa===k?'selected':''}>${k}</option>`).join('')}</select></label></div>
+   <div class="row"><label>Modo de precio<select name="mode"><option value="automatico" ${p.origen==='automatico'||p.monto==null?'selected':''}>Automático por etapa</option><option value="manual" ${p.origen==='manual'&&p.monto!=null?'selected':''}>Importe manual</option></select></label><label>Etapa<select name="etapa"><option value="">Elige una etapa</option>${['SKETCH','IMAGEN','MEDIAS','FULL'].map(k=>`<option value="${k}" ${m.etapa===k?'selected':''}>${stageName(k)}</option>`).join('')}</select></label></div>
    <label>Cliente<select name="client_id">${clientOptions(m.client_id)}</select></label>
    <div id="manualFields" class="row"><label>Monto · MXN<input type="number" name="monto" min="0" max="999999999" step="0.01" value="${p.monto??''}"></label><label>Fecha de pago<input type="date" name="fecha_pago" value="${p.fecha_pago||lastDayOfMonth()}"></label></div>
    <p id="autoPreview" class="auto-preview"></p><p class="muted">El diseñador confirma cuando recibe su pago.</p><p id="pagoError" class="error" hidden></p><div class="actions"><span class="spacer"></span><button class="btn primary" type="submit">Guardar</button></div></form>`:

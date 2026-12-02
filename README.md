@@ -6,7 +6,7 @@ Registro privado de miniaturas por diseñador, con panel de pagos para el encarg
 
 - **Diseñador:** crea, consulta, edita y elimina únicamente sus propias miniaturas. Esto también se aplica al diseñador administrador: no puede consultar las de otro diseñador.
 - **Encargado (Cris):** elige un diseñador para consultar sus minis y configura **Precio por cliente**. Solo Cris establece importes y tarifas.
-- **Diseñador:** sube imágenes, cliente, título, fecha, etapa (SKETCH, IMAGEN o FULL) y notas opcionales. Consulta su importe y confirma que recibió el pago. La confirmación de Cris ya no es necesaria.
+- **Diseñador:** sube imágenes, cliente, título, fecha, etapa (SKETCH, IMAGEN, A MEDIAS o FULL) y notas opcionales. Consulta su importe y confirma que recibió el pago. La confirmación de Cris ya no es necesaria.
 - Ambos consultan totales, buscan, filtran por cliente, pago o mes y exportan CSV. El periodo ofrece Todos los meses, Este mes, Mes anterior y Elegir mes (mes y año). Los totales y el CSV usan los registros filtrados por la fecha de la miniatura, no la del pago.
 - Las tres cuentas ya están creadas. Cada persona puede cambiar su contraseña desde su sesión.
 
@@ -42,7 +42,7 @@ La ruta administrativa `POST /api/designers` permite aprovisionar cuentas de dis
 
 ## Precios por cliente y etapas
 
-Cris configura para cada cliente un precio base en MXN y los porcentajes SKETCH, IMAGEN y FULL. Cada porcentaje representa el total que recibe el diseñador en esa etapa: **precio base × porcentaje / 100**, redondeado a dos decimales. Las etapas no se suman. Los campos sin configurar dejan el importe pendiente; 0 es un precio válido.
+Cris configura para cada cliente un precio base en MXN y los porcentajes SKETCH, IMAGEN, A MEDIAS y FULL. Cada porcentaje representa el total que recibe el diseñador en esa etapa: **precio base × porcentaje / 100**, redondeado a dos decimales. Las etapas no se suman. Los campos sin configurar dejan el importe pendiente; 0 es un precio válido.
 
 Los clientes existentes se agrupan por variantes conocidas del nombre y se ordenan alfabéticamente. Los diseñadores eligen el cliente al subir la mini. Solo Cris puede añadir clientes o cambiar tarifas; el diseñador nunca envía el importe calculado al servidor.
 
@@ -90,3 +90,5 @@ El script usa la API oficial de Cloudflare, conserva los secretos existentes y h
 
 La copia abierta desde GitHub Pages redirige a la página oficial de Cloudflare para que las sesiones y las imágenes funcionen en el mismo dominio. Las actualizaciones en GitHub no se publican automáticamente: ejecuta el despliegue después de cambiar el código.
 
+
+La migración `0007-half-finished-stage.sql` añade A MEDIAS (casi terminada), con un porcentaje independiente por cliente. La tarifa queda sin configurar hasta que Cris la elija.

@@ -44,8 +44,8 @@
     <div id="designersGrid" class="designer-grid"></div>
   </section>
   <section id="pricingScreen" class="pricing-screen" hidden>
-   <div class="page-intro"><div><span class="eyebrow">TARIFAS · MXN</span><h2>Precio por cliente</h2><p class="muted">Un precio base. Tres etapas. El monto se calcula solo.</p></div><button id="btnAddClient" class="btn primary" type="button">＋ Nuevo cliente</button></div>
-   <div class="pricing-explainer"><b>Así funciona</b><span>Precio base × porcentaje de la etapa = monto del diseñador.</span><span>SKETCH, IMAGEN y FULL son porcentajes totales, no se suman.</span></div>
+   <div class="page-intro"><div><span class="eyebrow">TARIFAS · MXN</span><h2>Precio por cliente</h2><p class="muted">Un precio base. Cuatro etapas. El monto se calcula solo.</p></div><button id="btnAddClient" class="btn primary" type="button">＋ Nuevo cliente</button></div>
+   <div class="pricing-explainer"><b>Así funciona</b><span>Precio base × porcentaje de la etapa = monto del diseñador.</span><span>SKETCH, IMAGEN, A MEDIAS y FULL son porcentajes totales, no se suman.</span></div>
    <div class="section-heading"><h3>Clientes</h3><input id="clientSearch" type="search" placeholder="Buscar cliente…" aria-label="Buscar cliente"></div>
    <p id="pricingError" class="error" hidden></p><div id="pricingList" class="pricing-list"></div>
   </section>
@@ -111,7 +111,7 @@
     </div>
     <datalist id="listaClientes"></datalist>
     <label>Título <input name="titulo" required></label>
-    <fieldset class="stage-field"><legend>Etapa de la miniatura</legend><div class="stage-options"><label><input type="radio" name="etapa" value="SKETCH" required><span>SKETCH<small>Boceto</small></span></label><label><input type="radio" name="etapa" value="IMAGEN"><span>IMAGEN<small>Imagen creada</small></span></label><label><input type="radio" name="etapa" value="FULL"><span>FULL<small>Mini completa</small></span></label></div></fieldset>
+    <fieldset class="stage-field"><legend>Etapa de la miniatura</legend><div class="stage-options"><label><input type="radio" name="etapa" value="SKETCH" required><span>SKETCH<small>Boceto</small></span></label><label><input type="radio" name="etapa" value="IMAGEN"><span>IMAGEN<small>Imagen creada</small></span></label><label><input type="radio" name="etapa" value="MEDIAS"><span>A MEDIAS<small>Casi terminada</small></span></label><label><input type="radio" name="etapa" value="FULL"><span>FULL<small>Mini completa</small></span></label></div></fieldset>
     <label>Notas <small class="muted">(opcional)</small><textarea name="notas" rows="3" maxlength="5000" placeholder="Algún detalle o aclaración sobre esta mini…"></textarea></label>
     <p id="formError" class="error" hidden></p>
     <div class="actions">
@@ -140,7 +140,7 @@
  <input type="hidden" name="id"><input type="hidden" name="revision">
  <label>Precio base · miniatura completa<input name="base" type="number" min="0" max="999999999" step="0.01" inputmode="decimal" placeholder="Sin configurar"></label>
  <p class="muted">Todos los precios están en pesos mexicanos.</p>
- <div class="tariff-stages"><label>SKETCH<div class="percent-input"><input name="sketch" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-sketch">Sin configurar</output></label><label>IMAGEN<div class="percent-input"><input name="imagen" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-imagen">Sin configurar</output></label><label>FULL<div class="percent-input"><input name="full" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-full">Sin configurar</output></label></div>
+ <div class="tariff-stages"><label>SKETCH<div class="percent-input"><input name="sketch" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-sketch">Sin configurar</output></label><label>IMAGEN<div class="percent-input"><input name="imagen" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-imagen">Sin configurar</output></label><label>A MEDIAS<div class="percent-input"><input name="medias" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-medias">Sin configurar</output></label><label>FULL<div class="percent-input"><input name="full" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="—"><span>%</span></div><output id="preview-full">Sin configurar</output></label></div>
  <p class="muted">Se actualizan las minis automáticas pendientes. Los importes manuales y los pagos ya confirmados se conservan.</p>
  <p id="tariffError" class="error" hidden></p><div class="actions"><button class="btn ghost" type="button" data-cerrar>Cancelar</button><span class="spacer"></span><button class="btn primary" type="submit">Guardar tarifa</button></div>
 </form></dialog>

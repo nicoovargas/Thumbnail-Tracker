@@ -86,9 +86,9 @@ function imageMime(bytes) {
 function recalculate(env,filter,params=[],onlyPending=false,force=false) {
  const changed='pagos.monto IS NOT excluded.monto';
  return env.DB.prepare(`INSERT INTO pagos(miniatura_id,monto,pagado,fecha_pago,nota,updated_at,revision,origen)
-  SELECT m.id,ROUND(c.base * CASE m.etapa WHEN 'SKETCH' THEN c.sketch WHEN 'IMAGEN' THEN c.imagen WHEN 'FULL' THEN c.full END / 100.0,2),0,NULL,NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now'),1,'automatico'
+  SELECT m.id,ROUND(c.base * CASE m.etapa WHEN 'SKETCH' THEN c.sketch WHEN 'IMAGEN' THEN c.imagen WHEN 'MEDIAS' THEN c.medias WHEN 'FULL' THEN c.full END / 100.0,2),0,NULL,NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now'),1,'automatico'
   FROM miniaturas m LEFT JOIN client_prices c ON c.id=m.client_id WHERE (${filter}) AND m.etapa IS NOT NULL
-   AND ((c.base IS NOT NULL AND CASE m.etapa WHEN 'SKETCH' THEN c.sketch WHEN 'IMAGEN' THEN c.imagen WHEN 'FULL' THEN c.full END IS NOT NULL) OR EXISTS(SELECT 1 FROM pagos p WHERE p.miniatura_id=m.id))
+   AND ((c.base IS NOT NULL AND CASE m.etapa WHEN 'SKETCH' THEN c.sketch WHEN 'IMAGEN' THEN c.imagen WHEN 'MEDIAS' THEN c.medias WHEN 'FULL' THEN c.full END IS NOT NULL) OR EXISTS(SELECT 1 FROM pagos p WHERE p.miniatura_id=m.id))
   ON CONFLICT(miniatura_id) DO UPDATE SET monto=excluded.monto,origen='automatico',
    confirmado_disenador_at=CASE WHEN ${changed} THEN NULL ELSE pagos.confirmado_disenador_at END,
    confirmado_encargado_at=CASE WHEN ${changed} THEN NULL ELSE pagos.confirmado_encargado_at END,
@@ -107,7 +107,7 @@ async function saveThumbnail(request, env, u, id) {
  const clientId=text(data.client_id,'Cliente',36,true);
  const client=await env.DB.prepare('SELECT id,nombre FROM client_prices WHERE id=?').bind(clientId).first();
  if (!client) fail(400,'Selecciona un cliente de la lista.');
- if (!['SKETCH','IMAGEN','FULL'].includes(data.etapa)) fail(400,'Elige SKETCH, IMAGEN o FULL.');
+ if (!['SKETCH','IMAGEN','MEDIAS','FULL'].includes(data.etapa)) fail(400,'Elige SKETCH, IMAGEN, A MEDIAS o FULL.');
  const values = [client.nombre,text(data.titulo,'Título',250,true),date(data.fecha,'Fecha',true),client.id,data.etapa,text(data.notas===undefined?old?.notas:data.notas,'Notas',5000)];
  const oldImages=old ? (await env.DB.prepare('SELECT imagen_id FROM miniatura_imagenes WHERE miniatura_id=? ORDER BY orden').bind(id).all()).results.map(r=>r.imagen_id) : [];
  if (old && !oldImages.length) oldImages.push(old.imagen_path);
@@ -251,13 +251,14 @@ async function api(request, env) {
  const tariff=path.match(/^\/api\/clients\/([a-f0-9-]{36})$/);
  if (tariff && method==='PUT') {
   requireRole(u,'encargado');const b=await bodyJson(request);
-  for(const k of ['base','sketch','imagen','full']) {
+  for(const k of ['base','sketch','imagen','medias','full']) {
+   if(k==='medias' && b[k]===undefined)continue;
    if(b[k]!==null && (typeof b[k]!=='number'||!Number.isFinite(b[k])||b[k]<0||b[k]>(k==='base'?999999999:100))) fail(400,'Precio o porcentaje inválido.');
   }
   if(!Number.isSafeInteger(b.revision)||b.revision<1) fail(400,'Versión de tarifa inválida.');
   // Batch is atomic: stale writes abort before any pending mini is recalculated.
   const r=await env.DB.batch([
-   env.DB.prepare('UPDATE client_prices SET base=?,sketch=?,imagen=?,full=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').bind(b.base,b.sketch,b.imagen,b.full,new Date().toISOString(),tariff[1],b.revision),
+   env.DB.prepare('UPDATE client_prices SET base=?,sketch=?,imagen=?,medias=CASE WHEN ?=1 THEN ? ELSE medias END,full=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').bind(b.base,b.sketch,b.imagen,b.medias===undefined?0:1,b.medias??null,b.full,new Date().toISOString(),tariff[1],b.revision),
    recalculate(env,'m.client_id=? AND EXISTS(SELECT 1 FROM client_prices c WHERE c.id=m.client_id AND c.revision=?)',[tariff[1],b.revision+1],true)
   ]);
   if(!r[0].meta.changes) fail(409,'La tarifa cambió. Abre el cliente nuevamente.');
@@ -269,7 +270,7 @@ async function api(request, env) {
   const m=await env.DB.prepare('SELECT * FROM miniaturas WHERE id=?').bind(automatic[1]).first();
   if(!m)fail(404,'La miniatura no existe.');
   const client=await env.DB.prepare('SELECT id,nombre FROM client_prices WHERE id=?').bind(text(b.client_id,'Cliente',36,true)).first();
-  if(!client || !['SKETCH','IMAGEN','FULL'].includes(b.etapa))fail(400,'Selecciona cliente y etapa.');
+  if(!client || !['SKETCH','IMAGEN','MEDIAS','FULL'].includes(b.etapa))fail(400,'Selecciona cliente y etapa.');
   const p=await env.DB.prepare('SELECT * FROM pagos WHERE miniatura_id=?').bind(m.id).first();
   if((p?.revision??null)!==(b.revision??null))fail(409,'El pago cambió. Abre la miniatura nuevamente.');
   if(p?.origen==='automatico' && p.confirmado_disenador_at && m.client_id===client.id && m.etapa===b.etapa)return json({ok:true});

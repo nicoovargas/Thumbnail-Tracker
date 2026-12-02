@@ -16,14 +16,14 @@ CREATE TABLE IF NOT EXISTS images (
 CREATE TABLE IF NOT EXISTS client_prices (
  id TEXT PRIMARY KEY, nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
  base REAL CHECK(base>=0 AND base<=999999999), sketch REAL CHECK(sketch>=0 AND sketch<=100),
- imagen REAL CHECK(imagen>=0 AND imagen<=100), full REAL CHECK(full>=0 AND full<=100),
+ imagen REAL CHECK(imagen>=0 AND imagen<=100), medias REAL CHECK(medias>=0 AND medias<=100), full REAL CHECK(full>=0 AND full<=100),
  revision INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE TABLE IF NOT EXISTS miniaturas (
  id TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
  user_id TEXT NOT NULL REFERENCES users(id), cliente TEXT NOT NULL, titulo TEXT NOT NULL, fecha TEXT NOT NULL,
  minutos INTEGER CHECK(minutos>=0), revisiones INTEGER CHECK(revisiones>=0), link_video TEXT, notas TEXT,
- imagen_path TEXT NOT NULL REFERENCES images(id), client_id TEXT REFERENCES client_prices(id), etapa TEXT CHECK(etapa IN ('SKETCH','IMAGEN','FULL'))
+ imagen_path TEXT NOT NULL REFERENCES images(id), client_id TEXT REFERENCES client_prices(id), etapa TEXT CHECK(etapa IN ('SKETCH','IMAGEN','MEDIAS','FULL'))
 );
 CREATE INDEX IF NOT EXISTS miniaturas_order ON miniaturas(fecha DESC,created_at DESC,id);
 CREATE TABLE IF NOT EXISTS pagos (

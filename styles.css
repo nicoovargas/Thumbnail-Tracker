@@ -13,3 +13,5 @@ dialog{border:1px solid #383b4c;border-radius:20px;padding:0;background:var(--ca
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 
 .thumbnail-notes{background:#11141d;border:1px solid var(--line);border-radius:10px;padding:1rem}.thumbnail-notes h3{font-size:.875rem;color:var(--muted);margin:0 0 .5rem}.thumbnail-notes p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.stage-options,.tariff-stages{grid-template-columns:repeat(4,minmax(0,1fr))}.rate-pills{grid-template-columns:repeat(4,minmax(0,1fr))}.rate-pills small{white-space:nowrap;letter-spacing:.02em}.rate-pills>span{padding:.4rem .45rem}@media(max-width:650px){.stage-options,.tariff-stages{grid-template-columns:repeat(2,minmax(0,1fr))}}

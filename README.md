@@ -6,7 +6,7 @@ Registro privado de miniaturas por diseñador, con panel de pagos para el encarg
 
 - **Diseñador:** crea, consulta, edita y elimina únicamente sus propias miniaturas. Esto también se aplica al diseñador administrador: no puede consultar las de otro diseñador.
 - **Encargado (Cris):** elige un diseñador para consultar sus minis y configura **Precio por cliente**. Solo Cris establece importes y tarifas.
-- **Diseñador:** sube imágenes, cliente, título, fecha y etapa (SKETCH, IMAGEN o FULL). Consulta su importe y confirma que recibió el pago. La confirmación de Cris ya no es necesaria.
+- **Diseñador:** sube imágenes, cliente, título, fecha, etapa (SKETCH, IMAGEN o FULL) y notas opcionales. Consulta su importe y confirma que recibió el pago. La confirmación de Cris ya no es necesaria.
 - Ambos consultan totales, buscan, filtran por cliente, pago o mes y exportan CSV. El periodo ofrece Todos los meses, Este mes, Mes anterior y Elegir mes (mes y año). Los totales y el CSV usan los registros filtrados por la fecha de la miniatura, no la del pago.
 - Las tres cuentas ya están creadas. Cada persona puede cambiar su contraseña desde su sesión.
 
@@ -46,7 +46,7 @@ Cris configura para cada cliente un precio base en MXN y los porcentajes SKETCH,
 
 Los clientes existentes se agrupan por variantes conocidas del nombre y se ordenan alfabéticamente. Los diseñadores eligen el cliente al subir la mini. Solo Cris puede añadir clientes o cambiar tarifas; el diseñador nunca envía el importe calculado al servidor.
 
-Una tarifa modificada actualiza las minis automáticas pendientes de ese cliente, respetando importes manuales y pagos recibidos. Cambiar la etapa o cliente de una mini automática recalcula su importe; si cambia el monto, se retira la confirmación anterior. Cambiar solo título, fecha o imágenes no recalcula el precio.
+Una tarifa modificada actualiza las minis automáticas pendientes de ese cliente, respetando importes manuales y pagos recibidos. Cambiar la etapa o cliente de una mini automática recalcula su importe; si cambia el monto, se retira la confirmación anterior. Cambiar solo título, fecha, notas o imágenes no recalcula el precio.
 
 Las minis anteriores conservan sus precios como importes manuales y no se les inventa una etapa. Cris puede abrir una mini y elegir **Automático por etapa** para incorporarla al cálculo, o establecer un importe manual excepcional. Los importes manuales sugieren el último día del mes actual como fecha de pago editable.
 

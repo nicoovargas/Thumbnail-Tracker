@@ -298,7 +298,7 @@ function abrirDetalle(id) {
   $('#detalle').innerHTML=`<div class="dialog-heading"><span class="eyebrow">${manager?'REVISIÓN DE MINIATURA':'TU MINIATURA'}</span><button class="icon-close" type="button" data-cerrar aria-label="Cerrar">×</button></div>
    <section id="versionGallery" class="version-gallery" aria-label="Versiones de la miniatura"><div class="gallery-main"><img id="versionMain" class="big" src="${esc(imgUrl(m.imagen_path))}" alt="${esc(m.titulo)} · versión 1">${versionesDe(m).length>1?`<button id="versionPrev" class="gallery-arrow gallery-prev" type="button" aria-label="Versión anterior">‹</button><button id="versionNext" class="gallery-arrow gallery-next" type="button" aria-label="Versión siguiente">›</button><span id="versionPosition" class="gallery-position">1 / ${versionesDe(m).length}</span>`:''}</div>
    ${versionesDe(m).length>1?`<div id="versionTabs" class="version-tabs" role="tablist" aria-label="Elegir versión">${versionesDe(m).map((image,i)=>`<button class="version-tab" type="button" role="tab" aria-selected="${i===0}" data-version="${i}"><img src="${esc(imgUrl(image))}" alt=""><span>Versión ${i+1}</span></button>`).join('')}</div>`:''}</section>
-   <div><h2>${esc(m.titulo)}</h2><p class="muted detail-subtitle">${esc(m.cliente)} · ${fmtFecha(m.fecha)}</p></div>${pagoHtml}<div class="actions">${!manager?'<button class="btn ghost" type="button" id="btnEditar">Editar miniatura</button>':''}<span class="spacer"></span><button class="btn ghost" type="button" data-cerrar>Cerrar</button></div>`;
+   <div><h2>${esc(m.titulo)}</h2><p class="muted detail-subtitle">${esc(m.cliente)} · ${fmtFecha(m.fecha)}</p></div>${m.notas?`<section class="thumbnail-notes"><h3>Notas del diseñador</h3><p>${esc(m.notas)}</p></section>`:''}${pagoHtml}<div class="actions">${!manager?'<button class="btn ghost" type="button" id="btnEditar">Editar miniatura</button>':''}<span class="spacer"></span><button class="btn ghost" type="button" data-cerrar>Cerrar</button></div>`;
   const galleryImages = versionesDe(m); let galleryIndex = 0;
   function mostrarVersion(index) {
     galleryIndex = (index + galleryImages.length) % galleryImages.length;
@@ -418,6 +418,7 @@ function abrirForm(m) {
   form.elements.namedItem('id').value = m?.id ?? ''; form.elements.namedItem('imagen_path').value = m?.imagen_path ?? '';
   form.elements.namedItem('client_id').innerHTML=clientOptions(m?.client_id);const stage=form.querySelector('[name=etapa][value="'+(m?.etapa||'FULL')+'"]');if(stage)stage.checked=true; form.elements.namedItem('titulo').value = m?.titulo ?? '';
   form.elements.namedItem('fecha').value = m?.fecha ?? localDateKey();
+  form.elements.namedItem('notas').value=m?.notas??'';
   limpiarVersiones();
   draftVersions = m ? versionesDe(m).map(id=>({id,src:imgUrl(id)})) : [];
   pintarVersiones();
@@ -439,7 +440,8 @@ form.addEventListener('submit', async e => {
     const pending = [...draftVersions];
     const row = {
       client_id: form.elements.namedItem('client_id').value, etapa:form.elements.namedItem('etapa').value,
-      titulo: form.elements.namedItem('titulo').value.trim(), fecha: form.elements.namedItem('fecha').value
+      titulo: form.elements.namedItem('titulo').value.trim(), fecha: form.elements.namedItem('fecha').value,
+      notas: form.elements.namedItem('notas').value.trim()||null
     };
     const body = new FormData(); let uploadIndex = 0; row.versiones = [];
     for (const version of pending) {

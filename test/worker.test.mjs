@@ -64,7 +64,7 @@ test('cuentas, permisos, imágenes y pagos',async t=>{
  await t.test('diseñador guarda miniaturas y el encargado solo puede verlas',async()=>{
   assert.equal((await request('/api/miniaturas',{method:'POST',cookie:manager,body:thumbnail()})).status,403);
   const r=await request('/api/miniaturas',{method:'POST',cookie:owner,body:thumbnail()});assert.equal(r.status,201);id=(await r.json()).id;
-  const page=await (await request('/api/miniaturas?designer_id='+ownerId,{cookie:manager})).json();assert.equal(page.data.length,1);assert.equal(page.data[0].titulo,'Miniatura de prueba');image=page.data[0].imagen_path;
+  const page=await (await request('/api/miniaturas?designer_id='+ownerId,{cookie:manager})).json();assert.equal(page.data.length,1);assert.equal(page.data[0].titulo,'Miniatura de prueba');assert.equal(page.data[0].notas,'Registro de prueba');image=page.data[0].imagen_path;
   const response=await request('/api/images/'+image,{cookie:manager});assert.equal(response.headers.get('Content-Type'),'image/png');assert.deepEqual(Buffer.from(await response.arrayBuffer()),png);
  });
  await t.test('solo Cris establece monto sin marcar el pago como completado',async()=>{
@@ -122,7 +122,13 @@ test('cuentas, permisos, imágenes y pagos',async t=>{
   assert.equal((await request('/api/miniaturas/'+id,{method:'PUT',cookie:manager,body:thumbnail()})).status,403);
   assert.equal((await request('/api/miniaturas/'+id,{method:'PUT',cookie:owner,body:thumbnail({titulo:'Editada'},null)})).status,200);
   assert.equal((await request('/api/images/'+image,{cookie:owner})).status,200);
-  assert.equal((await request('/api/miniaturas/'+id,{method:'PUT',cookie:owner,body:thumbnail({titulo:'Otra imagen'})})).status,200);
+  const payment=sql.prepare('SELECT * FROM pagos WHERE miniatura_id=?').get(id);
+  const note='Aclaración de la mini\nSegunda versión <sin cambios>';
+  assert.equal((await request('/api/miniaturas/'+id,{method:'PUT',cookie:owner,body:thumbnail({notas:note},null)})).status,200);
+  assert.equal(sql.prepare('SELECT notas FROM miniaturas WHERE id=?').get(id).notas,note);
+  assert.equal((await request('/api/miniaturas/'+id,{method:'PUT',cookie:owner,body:thumbnail({titulo:'Otra imagen',notas:undefined})})).status,200);
+  assert.equal(sql.prepare('SELECT notas FROM miniaturas WHERE id=?').get(id).notas,note);
+  assert.deepEqual(sql.prepare('SELECT * FROM pagos WHERE miniatura_id=?').get(id),payment);
   assert.equal((await request('/api/images/'+image,{cookie:owner})).status,404);
   assert.equal(sql.prepare('SELECT count(*) n FROM images').get().n,1);
  });

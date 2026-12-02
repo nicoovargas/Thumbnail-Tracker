@@ -108,7 +108,7 @@ async function saveThumbnail(request, env, u, id) {
  const client=await env.DB.prepare('SELECT id,nombre FROM client_prices WHERE id=?').bind(clientId).first();
  if (!client) fail(400,'Selecciona un cliente de la lista.');
  if (!['SKETCH','IMAGEN','FULL'].includes(data.etapa)) fail(400,'Elige SKETCH, IMAGEN o FULL.');
- const values = [client.nombre,text(data.titulo,'Título',250,true),date(data.fecha,'Fecha',true),client.id,data.etapa];
+ const values = [client.nombre,text(data.titulo,'Título',250,true),date(data.fecha,'Fecha',true),client.id,data.etapa,text(data.notas===undefined?old?.notas:data.notas,'Notas',5000)];
  const oldImages=old ? (await env.DB.prepare('SELECT imagen_id FROM miniatura_imagenes WHERE miniatura_id=? ORDER BY orden').bind(id).all()).results.map(r=>r.imagen_id) : [];
  if (old && !oldImages.length) oldImages.push(old.imagen_path);
  const legacyFile=form.get('imagen');
@@ -143,8 +143,8 @@ async function saveThumbnail(request, env, u, id) {
  if (referencedUploads.size!==files.length) fail(400,'Hay imágenes nuevas sin asignar a una versión.');
  const imageId=finalImages[0],itemId=id || crypto.randomUUID();
  statements.push(old
-  ? env.DB.prepare('UPDATE miniaturas SET cliente=?,titulo=?,fecha=?,client_id=?,etapa=?,imagen_path=? WHERE id=?').bind(...values,imageId,itemId)
-  : env.DB.prepare('INSERT INTO miniaturas(cliente,titulo,fecha,client_id,etapa,imagen_path,id,user_id) VALUES(?,?,?,?,?,?,?,?)').bind(...values,imageId,itemId,u.id));
+  ? env.DB.prepare('UPDATE miniaturas SET cliente=?,titulo=?,fecha=?,client_id=?,etapa=?,notas=?,imagen_path=? WHERE id=?').bind(...values,imageId,itemId)
+  : env.DB.prepare('INSERT INTO miniaturas(cliente,titulo,fecha,client_id,etapa,notas,imagen_path,id,user_id) VALUES(?,?,?,?,?,?,?,?,?)').bind(...values,imageId,itemId,u.id));
  if (old) statements.push(env.DB.prepare('DELETE FROM miniatura_imagenes WHERE miniatura_id=?').bind(itemId));
  finalImages.forEach((imageId,index)=>statements.push(env.DB.prepare('INSERT INTO miniatura_imagenes(miniatura_id,imagen_id,orden) VALUES(?,?,?)').bind(itemId,imageId,index)));
  for (const removed of oldImages.filter(imageId=>!finalImages.includes(imageId))) {

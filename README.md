@@ -7,7 +7,7 @@ Registro privado de miniaturas por diseñador, con panel de pagos para el encarg
 - **Diseñador:** crea, consulta, edita y elimina únicamente sus propias miniaturas. Esto también se aplica al diseñador administrador: no puede consultar las de otro diseñador.
 - **Encargado (Cris):** elige un diseñador para consultar sus minis y configura **Precio por cliente**. Solo Cris establece importes y tarifas.
 - **Diseñador:** sube imágenes, cliente, título, fecha, etapa (SKETCH, IMAGEN, A MEDIAS o FULL) y notas opcionales. Consulta su importe y confirma que recibió el pago. La confirmación de Cris ya no es necesaria.
-- Ambos consultan totales, buscan, filtran por cliente, pago o mes y exportan CSV. El periodo ofrece Todos los meses, Este mes, Mes anterior y Elegir mes (mes y año). Los totales y el CSV usan los registros filtrados por la fecha de la miniatura, no la del pago.
+- Ambos consultan totales, buscan, filtran por cliente, pago o mes y exportan CSV. Al entrar, tanto los diseñadores como Cris comienzan con **Este mes**. El periodo ofrece Todos los meses, Este mes, Mes anterior y Elegir mes (mes y año). Los totales y el CSV usan los registros filtrados por la fecha de la miniatura, no la del pago.
 - Las tres cuentas ya están creadas. Cada persona puede cambiar su contraseña desde su sesión.
 
 ## Entrar
@@ -26,7 +26,7 @@ Las contraseñas no están en este repositorio: la base guarda únicamente los h
 
 Cada miniatura admite de 1 a 10 imágenes. En **Nueva miniatura** o **Editar miniatura**, selecciona varios archivos o pega imágenes con Ctrl+V para añadir versiones. Las vistas previas permiten quitar una versión o usarla como portada. Los cambios solo se guardan al pulsar **Guardar**.
 
-Una insignia morada de **2 versiones**, **3 versiones**, etc. aparece sobre la portada en la lista. Al abrir la miniatura hay una galería con flechas y vistas pequeñas para elegir la versión. Todas las imágenes mantienen los permisos del diseñador propietario y el encargado.
+Un botón con un ojo y el número de versiones aparece sobre la portada en la lista. Abre una galería independiente con imagen amplia, contador y selector de versiones; también admite las flechas del teclado. Al abrir la miniatura hay una galería con flechas y vistas pequeñas para elegir la versión. Todas las imágenes mantienen los permisos del diseñador propietario y el encargado.
 
 Las versiones comparten un único registro, fecha, monto y confirmaciones de pago. No aumentan el total de minis ni duplican pagos. Las miniaturas anteriores conservan su portada como primera versión. Añadir o quitar imágenes tampoco cambia el monto ni las confirmaciones ya registradas.
 

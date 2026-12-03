@@ -25,8 +25,9 @@ const money = n => '$' + Number(n || 0).toLocaleString('es-MX', { maximumFractio
 const pagoDe = m => Array.isArray(m.pagos) ? m.pagos[0] : m.pagos;
 const imgUrl = p => p ? '/api/images/' + encodeURIComponent(p) : '';
 const versionesDe = m => Array.isArray(m.imagenes) && m.imagenes.length ? m.imagenes : [m.imagen_path];
-const versionsIcon = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" stroke="currentColor" stroke-width="2"/><path d="M8 21h10a3 3 0 0 0 3-3V8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-const versionsBadge = m => versionesDe(m).length > 1 ? `<span class="versions-badge">${versionsIcon}${versionesDe(m).length} versiones</span>` : '';
+const versionsIcon = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.7"/></svg>';
+const versionsBadge = m => versionesDe(m).length > 1 ? `<button class="versions-button" type="button" data-versions="${m.id}" aria-label="Ver ${versionesDe(m).length} versiones de ${esc(m.titulo)}" aria-haspopup="dialog" title="Ver versiones">${versionsIcon}<span>${versionesDe(m).length}</span></button>` : '';
+
 
 const fmtFecha = f => f ? new Date(f + 'T00:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const estado = m => { const p = pagoDe(m); if (!p || p.monto == null) return 'sinprecio'; return p.pagado ? 'pagada' : 'pendiente'; };
@@ -115,7 +116,7 @@ async function mostrarDisenadores() {
 }
 async function entrar(u) {
   user = u; rol = u.rol; selectedDesigner = null; renderPerfil();
-  $('#fPeriodo').value=rol==='disenador'?'this':'all';
+  $('#fPeriodo').value='this';
   $('#fMesLabel').hidden=true;
   $('#managerNav').hidden=rol!=='encargado';$('#quickFooter').hidden=rol!=='disenador';$('#trackerTitle').textContent=rol==='disenador'?'Tus miniaturas':'Miniaturas del equipo';
   await cargarClientes();
@@ -266,12 +267,12 @@ function pintar() {
   $('#periodoResumen').textContent = `${total} ${total === 1 ? 'miniatura' : 'miniaturas'} · ${monthLabel(month)}`;
   $('#grid').innerHTML = verLista.map(m => {
     const s = estado(m), p = pagoDe(m);
-    return `<button class="card" data-id="${m.id}">
-      <div class="card-cover"><img class="thumb" loading="lazy" src="${esc(imgUrl(m.imagen_path))}" alt="">${versionsBadge(m)}</div>
+    return `<article class="card" data-id="${m.id}"><button class="card-open" type="button" data-detail="${m.id}" aria-label="Abrir miniatura ${esc(m.titulo)}">
+      <div class="card-cover"><img class="thumb" loading="lazy" src="${esc(imgUrl(m.imagen_path))}" alt=""></div>
       <div class="info"><h3>${esc(m.titulo)}</h3>
         <div class="meta"><span>${esc(m.cliente)}</span>
         <span class="badge ${s}" aria-label="${ETIQ[s]}: ${p?.monto==null?'Sin precio':money(p.monto)}">${s === 'sinprecio' ? ETIQ[s] : money(p.monto)}</span></div>
-        <div class="card-bottom"><time datetime="${esc(m.fecha)}">${fmtFecha(m.fecha)}</time><span class="stage-tag">${esc(stageLabel(m))}</span></div></div></button>`;
+        <div class="card-bottom"><time datetime="${esc(m.fecha)}">${fmtFecha(m.fecha)}</time><span class="stage-tag">${esc(stageLabel(m))}</span></div></div></button>${versionsBadge(m)}</article>`;
   }).join('');
   const vacio = $('#vacio');
   vacio.hidden = verLista.length > 0;
@@ -283,7 +284,31 @@ $('#fPeriodo').addEventListener('change', () => {
   pintar();
 });
 ['#q', '#fCliente', '#fEstado', '#fMes'].forEach(s => $(s).addEventListener('input', pintar));
-$('#grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) abrirDetalle(c.dataset.id); });
+$('#grid').addEventListener('click', e => {
+  const versions=e.target.closest('[data-versions]');
+  if(versions){abrirVersiones(versions.dataset.versions);return;}
+  const detail=e.target.closest('[data-detail]');if(detail)abrirDetalle(detail.dataset.detail);
+});
+
+function abrirVersiones(id){
+  const m=items.find(x=>x.id===id);if(!m)return;
+  const images=versionesDe(m),root=$('#versionesContenido'),dialog=$('#dlgVersiones');let current=0;
+  root.innerHTML=`<header class="viewer-header"><div><span class="eyebrow">${versionsIcon} VERSIONES</span><h2 id="versionesTitulo">${esc(m.titulo)}</h2><p class="muted">${esc(m.cliente)} · ${fmtFecha(m.fecha)}</p></div><button class="icon-close" type="button" data-cerrar aria-label="Cerrar versiones">×</button></header>
+    <div class="viewer-stage" id="viewerPanel" role="tabpanel" aria-label="Vista de la versión"><img id="viewerImage" src="${esc(imgUrl(images[0]))}" alt="${esc(m.titulo)} · versión 1"><button class="viewer-arrow viewer-prev" type="button" aria-label="Versión anterior" ${images.length<2?'hidden':''}>‹</button><button class="viewer-arrow viewer-next" type="button" aria-label="Versión siguiente" ${images.length<2?'hidden':''}>›</button><span class="viewer-count" id="viewerCount" role="status" aria-live="polite">1 / ${images.length}</span></div>
+    <div class="viewer-bottom"><span class="viewer-caption">Elige una versión</span><div class="viewer-tabs" role="tablist" aria-label="Versiones de la miniatura">${images.map((image,i)=>`<button type="button" class="viewer-tab" role="tab" aria-selected="${i===0}" aria-controls="viewerPanel" tabindex="${i===0?0:-1}" data-viewer-index="${i}" aria-label="Versión ${i+1}"><img src="${esc(imgUrl(image))}" alt="" loading="lazy"><span>V${i+1}</span></button>`).join('')}</div></div>`;
+  function show(index){
+    current=(index+images.length)%images.length;
+    $('#viewerImage').src=imgUrl(images[current]);$('#viewerImage').alt=`${m.titulo} · versión ${current+1}`;
+    $('#viewerCount').textContent=`${current+1} / ${images.length}`;
+    root.querySelectorAll('[data-viewer-index]').forEach(tab=>{const selected=+tab.dataset.viewerIndex===current;tab.setAttribute('aria-selected',String(selected));tab.tabIndex=selected?0:-1;});
+  }
+  root.querySelector('.viewer-prev').addEventListener('click',()=>show(current-1));
+  root.querySelector('.viewer-next').addEventListener('click',()=>show(current+1));
+  root.querySelector('.viewer-tabs').addEventListener('click',e=>{const tab=e.target.closest('[data-viewer-index]');if(tab)show(+tab.dataset.viewerIndex);});
+  root.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();show(e.key==='Home'?0:e.key==='End'?images.length-1:current+(e.key==='ArrowLeft'?-1:1));if(e.target.closest('[role=tab]'))root.querySelector('[aria-selected=true]').focus();};
+  dialog.showModal();
+}
+$('#dlgVersiones').addEventListener('close',()=>{$('#versionesContenido').replaceChildren();$('#versionesContenido').onkeydown=null;});
 
 /* ---------- detalle y pago ---------- */
 function abrirDetalle(id) {

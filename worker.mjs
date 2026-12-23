@@ -244,9 +244,10 @@ async function api(request, env) {
   return json({clients:(await env.DB.prepare('SELECT '+columns+' FROM client_prices ORDER BY nombre COLLATE NOCASE').all()).results});
  }
  if (path==='/api/clients' && method==='POST') {
-  requireRole(u,'encargado');const b=await bodyJson(request),nombre=text(b.nombre,'Nombre',120,true),id=crypto.randomUUID();
-  if(await env.DB.prepare('SELECT id FROM client_prices WHERE nombre=? COLLATE NOCASE').bind(nombre).first()) fail(409,'Ese cliente ya existe.');
-  await env.DB.prepare('INSERT INTO client_prices(id,nombre) VALUES(?,?)').bind(id,nombre).run();return json({id},201);
+  const b=await bodyJson(request),nombre=text(b.nombre,'Nombre',120,true).replace(/\s+/g,' '),id=crypto.randomUUID();
+  const inserted=await env.DB.prepare('INSERT INTO client_prices(id,nombre) VALUES(?,?) ON CONFLICT(nombre) DO NOTHING').bind(id,nombre).run();
+  const client=await env.DB.prepare('SELECT id,nombre FROM client_prices WHERE nombre=? COLLATE NOCASE').bind(nombre).first();
+  return json({...client,created:!!inserted.meta.changes},inserted.meta.changes?201:200);
  }
  const tariff=path.match(/^\/api\/clients\/([a-f0-9-]{36})$/);
  if (tariff && method==='PUT') {
@@ -388,4 +389,5 @@ export default {
   return new Response(response.body,{status:response.status,headers});
  }
 };
+
 

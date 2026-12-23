@@ -313,6 +313,38 @@ test('la migración de versiones mantiene las portadas de las minis existentes',
  assert.deepEqual(rows.map(r=>({...r})),[{miniatura_id:'mini-a',imagen_id:'image-a',orden:0},{miniatura_id:'mini-b',imagen_id:'image-b',orden:0}]);sql.close();
 });
 
+test('cualquier cuenta registra clientes compartidos sin asignar tarifas ni duplicarlos',async()=>{
+ const {request,sql}=fixture();
+ const owner=await signIn(request,ownerBody),other=await signIn(request,otherDesignerBody),manager=await signIn(request,managerBody);
+ const create=(cookie,nombre,extra={})=>request('/api/clients',{method:'POST',cookie,body:{nombre,...extra}});
+ assert.equal((await create(undefined,'Anónimo')).status,401);
+ for(const nombre of ['', '   ', 'x'.repeat(121), null, 42]) assert.equal((await create(owner.cookie,nombre)).status,400);
+ const ids=[];
+ for(const [cookie,nombre] of [[owner.cookie,'  Nuevo   cliente  '],[other.cookie,'Otro cliente'],[manager.cookie,'Cliente de Cris']]){
+  const response=await create(cookie,nombre,{base:999,full:100,sketch:20,medias:80});
+  assert.equal(response.status,201);const client=await response.json();assert.equal(client.created,true);ids.push(client.id);
+  const row=sql.prepare('SELECT * FROM client_prices WHERE id=?').get(client.id);
+  for(const k of ['base','sketch','imagen','medias','full'])assert.equal(row[k],null);
+  for(const viewer of [owner.cookie,other.cookie,manager.cookie]){
+   const list=(await (await request('/api/clients',{cookie:viewer})).json()).clients;
+   assert.ok(list.some(c=>c.id===client.id && c.nombre===nombre.trim().replace(/\s+/g,' ')));
+  }
+ }
+ const repeated=await create(other.cookie,'nuevo cliente');assert.equal(repeated.status,200);assert.equal((await repeated.json()).id,ids[0]);
+ const concurrent=await Promise.all([create(owner.cookie,'Compartido'),create(other.cookie,'COMPARTIDO')]);
+ assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,201]);
+ assert.equal((await concurrent[0].json()).id,(await concurrent[1].json()).id);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM client_prices').get().n,5);
+ const uploaded=await request('/api/miniaturas',{method:'POST',cookie:owner.cookie,body:thumbnail({client_id:ids[0]})});assert.equal(uploaded.status,201);
+ const miniId=(await uploaded.json()).id;
+ assert.equal(sql.prepare('SELECT cliente FROM miniaturas WHERE id=?').get(miniId).cliente,'Nuevo cliente');
+ assert.equal(sql.prepare('SELECT monto FROM pagos WHERE miniatura_id=?').get(miniId)?.monto??null,null);
+ for(const cookie of [owner.cookie,other.cookie])assert.equal((await request('/api/clients/'+ids[0],{method:'PUT',cookie,body:{base:200,sketch:20,imagen:50,medias:80,full:100,revision:1}})).status,403);
+ assert.equal((await request('/api/clients/'+ids[0],{method:'PUT',cookie:manager.cookie,body:{base:200,sketch:20,imagen:50,medias:80,full:100,revision:1}})).status,200);
+ assert.equal(sql.prepare('SELECT monto FROM pagos WHERE miniatura_id=?').get(miniId).monto,200);
+ sql.close();
+});
+
 test('tarifas automáticas, etapas, importes manuales y pagos confirmados',async()=>{
  const {request,sql}=fixture();const a=await signIn(request,ownerBody),b=await signIn(request,otherDesignerBody),manager=await signIn(request,managerBody);
  const cid='11111111-1111-4111-8111-111111111111';
@@ -320,7 +352,6 @@ test('tarifas automáticas, etapas, importes manuales y pagos confirmados',async
  const rate={base:200,sketch:20,imagen:60,medias:80,full:100,revision:1};
  for(const cookie of [a.cookie,b.cookie]){
   assert.equal((await saveRate(rate,cookie)).status,403);
-  assert.equal((await request('/api/clients',{method:'POST',cookie,body:{nombre:'Injected'}})).status,403);
   const visible=(await (await request('/api/clients',{cookie})).json()).clients[0];assert.equal(visible.base,undefined);assert.equal(visible.sketch,undefined);
  }
  for(const patch of [{medias:101},{base:-1},{sketch:101},{imagen:'40'},{full:null,base:1e10}])assert.equal((await saveRate({...rate,...patch})).status,400);
@@ -404,3 +435,4 @@ test('la migración A MEDIAS conserva etapas, versiones, notas y pagos existente
  assert.equal(sql.prepare("SELECT etapa FROM miniaturas WHERE id='m1'").get().etapa,'MEDIAS');
  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);sql.close();
 });
+

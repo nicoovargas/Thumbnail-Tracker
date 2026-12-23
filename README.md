@@ -44,7 +44,7 @@ La ruta administrativa `POST /api/designers` permite aprovisionar cuentas de dis
 
 Cris configura para cada cliente un precio base en MXN y los porcentajes SKETCH, IMAGEN, A MEDIAS y FULL. Cada porcentaje representa el total que recibe el diseñador en esa etapa: **precio base × porcentaje / 100**, redondeado a dos decimales. Las etapas no se suman. Los campos sin configurar dejan el importe pendiente; 0 es un precio válido.
 
-Los clientes existentes se agrupan por variantes conocidas del nombre y se ordenan alfabéticamente. Los diseñadores eligen el cliente al subir la mini. Solo Cris puede añadir clientes o cambiar tarifas; el diseñador nunca envía el importe calculado al servidor.
+Los clientes existentes se agrupan por variantes conocidas del nombre y se ordenan alfabéticamente. Los diseñadores eligen el cliente al subir la mini y pueden registrar uno con **Otro cliente**, sin perder el formulario ni las imágenes. Todas las cuentas pueden registrar clientes en la lista compartida. Los nombres repetidos (sin distinguir mayúsculas y con espacios normalizados) reutilizan el registro existente. Solo Cris puede cambiar tarifas; los nuevos clientes quedan sin precio hasta que las configure. El diseñador nunca envía el importe calculado al servidor.
 
 Una tarifa modificada actualiza las minis automáticas pendientes de ese cliente, respetando importes manuales y pagos recibidos. Cambiar la etapa o cliente de una mini automática recalcula su importe; si cambia el monto, se retira la confirmación anterior. Cambiar solo título, fecha, notas o imágenes no recalcula el precio.
 
@@ -92,3 +92,4 @@ La copia abierta desde GitHub Pages redirige a la página oficial de Cloudflare 
 
 
 La migración `0007-half-finished-stage.sql` añade A MEDIAS (casi terminada), con un porcentaje independiente por cliente. La tarifa queda sin configurar hasta que Cris la elija.
+

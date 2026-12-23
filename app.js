@@ -59,8 +59,23 @@ $('#pricingList').addEventListener('click',e=>{const row=e.target.closest('[data
 function previewTarifa(){const f=$('#tariffForm');for(const k of ['sketch','imagen','medias','full'])$('#preview-'+k).textContent=f.elements.base.value!==''&&f.elements[k].value!==''?money(Math.round(+f.elements.base.value * +f.elements[k].value)/100):'Sin configurar';}
 $('#tariffForm').addEventListener('input',previewTarifa);
 $('#tariffForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('[type=submit]');btn.disabled=true;$('#tariffError').hidden=true;try{const body={revision:+f.elements.revision.value};for(const k of ['base','sketch','imagen','medias','full'])body[k]=f.elements[k].value===''?null:+f.elements[k].value;await api('/clients/'+f.elements.id.value,{method:'PUT',body});$('#dlgTarifa').close();await abrirPrecios();}catch(err){mostrarError('#tariffError',err.message);}finally{btn.disabled=false;}});
-$('#btnAddClient').addEventListener('click',()=>{$('#clientForm').reset();$('#clientError').hidden=true;$('#dlgClient').showModal();});
-$('#clientForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('[type=submit]');btn.disabled=true;try{const r=await api('/clients',{method:'POST',body:{nombre:f.elements.nombre.value.trim()}});$('#dlgClient').close();await abrirPrecios();abrirTarifa(r.id);}catch(err){mostrarError('#clientError',err.message);}finally{btn.disabled=false;}});
+let clientFromThumbnail=false;
+function abrirNuevoCliente(fromThumbnail=false){clientFromThumbnail=fromThumbnail;$('#clientForm').reset();$('#clientError').hidden=true;$('#dlgClient').showModal();}
+$('#btnAddClient').addEventListener('click',()=>abrirNuevoCliente());
+$('#btnFormAddClient').addEventListener('click',()=>abrirNuevoCliente(true));
+$('#clientForm').addEventListener('submit',async e=>{
+ e.preventDefault();const f=e.target,btn=f.querySelector('[type=submit]');btn.disabled=true;$('#clientError').hidden=true;
+ try{
+  const r=await api('/clients',{method:'POST',body:{nombre:f.elements.nombre.value.trim()}});
+  await cargarClientes();
+  if(clientFromThumbnail){
+   $('#form').elements.namedItem('client_id').innerHTML=clientOptions(r.id);
+   $('#dlgClient').close();$('#form').elements.namedItem('client_id').focus();
+  }else{
+   $('#dlgClient').close();pintarPrecios();abrirTarifa(r.id);
+  }
+ }catch(err){mostrarError('#clientError',err.message);}finally{btn.disabled=false;}
+});
 
 /* ---------- sesión ---------- */
 async function iniciar() {

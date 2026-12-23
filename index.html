@@ -115,7 +115,7 @@
     <small id="versionCount" class="muted">Hasta 10 versiones. La primera será la portada.</small>
     <div id="versionPreviews" class="version-previews"></div>
     <div class="row">
-      <label>Cliente <select name="client_id" required><option value="">Elige un cliente</option></select></label>
+      <div><label>Cliente <select name="client_id" required><option value="">Elige un cliente</option></select></label><button id="btnFormAddClient" class="btn ghost" type="button" aria-haspopup="dialog" style="margin-top:.6rem;padding:.45rem .7rem;font-size:.8rem">＋ Otro cliente</button></div>
       <label>Fecha <input type="date" name="fecha" required></label>
     </div>
     <datalist id="listaClientes"></datalist>
@@ -153,7 +153,7 @@
  <p class="muted">Se actualizan las minis automáticas pendientes. Los importes manuales y los pagos ya confirmados se conservan.</p>
  <p id="tariffError" class="error" hidden></p><div class="actions"><button class="btn ghost" type="button" data-cerrar>Cancelar</button><span class="spacer"></span><button class="btn primary" type="submit">Guardar tarifa</button></div>
 </form></dialog>
-<dialog id="dlgClient"><form id="clientForm" class="form"><h2>Nuevo cliente</h2><label>Nombre<input name="nombre" required maxlength="120" placeholder="Nombre del cliente"></label><p id="clientError" class="error" hidden></p><div class="actions"><button class="btn ghost" type="button" data-cerrar>Cancelar</button><button class="btn primary" type="submit">Crear cliente</button></div></form></dialog>
+<dialog id="dlgClient" aria-labelledby="clientTitle"><form id="clientForm" class="form"><h2 id="clientTitle">Nuevo cliente</h2><p class="muted">Se guardará en la lista de todos. Cris podrá configurar su precio después.</p><label>Nombre<input name="nombre" required maxlength="120" placeholder="Nombre del cliente"></label><p id="clientError" class="error" hidden></p><div class="actions"><button class="btn ghost" type="button" data-cerrar>Cancelar</button><button class="btn primary" type="submit">Crear cliente</button></div></form></dialog>
 
 <dialog id="dlgPerfil">
  <form id="profileForm" class="form">

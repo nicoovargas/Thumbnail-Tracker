@@ -84,7 +84,7 @@ function renderPerfil() {
 function limpiarLista() {
   loadGeneration++; cargando = false; loadingScope = null;
   items = []; verLista = [];
-  $('#q').value = ''; $('#fEstado').value = ''; $('#fCliente').innerHTML = '<option value="">Todos los clientes</option>';
+  $('#q').value = ''; $('#fEstado').value = ''; $('#fProceso').value = ''; $('#fCliente').innerHTML = '<option value="">Todos los clientes</option>';
   $('#listaClientes').replaceChildren(); pintar();
 }
 function mostrarLogin() {
@@ -239,12 +239,13 @@ async function cargar() {
 }
 
 function filtrar() {
-  const q = $('#q').value.trim().toLowerCase(), c = $('#fCliente').value, e = $('#fEstado').value;
+  const q = $('#q').value.trim().toLowerCase(), c = $('#fCliente').value, e = $('#fEstado').value, proceso = $('#fProceso').value;
   const month = selectedMonth($('#fPeriodo').value, $('#fMes').value);
   return items.filter(m => {
     if (!matchesMonth(m.fecha, month)) return false;
     if (c && m.cliente !== c) return false;
     if (e && estado(m) !== e) return false;
+    if (proceso && (proceso === 'sinetapa' ? !!m.etapa : m.etapa !== proceso)) return false;
     if (!q) return true;
     const p = pagoDe(m);
     return [m.titulo, m.cliente, m.notas, p?.nota].some(t => (t || '').toLowerCase().includes(q));
@@ -283,7 +284,7 @@ $('#fPeriodo').addEventListener('change', () => {
   $('#fMesLabel').hidden = $('#fPeriodo').value !== 'custom';
   pintar();
 });
-['#q', '#fCliente', '#fEstado', '#fMes'].forEach(s => $(s).addEventListener('input', pintar));
+['#q', '#fCliente', '#fProceso', '#fEstado', '#fMes'].forEach(s => $(s).addEventListener('input', pintar));
 $('#grid').addEventListener('click', e => {
   const versions=e.target.closest('[data-versions]');
   if(versions){abrirVersiones(versions.dataset.versions);return;}
@@ -527,4 +528,5 @@ async function optimizarImagen(file) {
 }
 
 iniciar();
+
 

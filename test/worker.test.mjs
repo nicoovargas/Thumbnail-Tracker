@@ -314,7 +314,7 @@ test('la migración de versiones mantiene las portadas de las minis existentes',
 });
 
 test('la exportación valida acceso a GitHub y solo devuelve información de trabajo',async t=>{
- const {request,sql}=fixture(),path='/api/integrations/github/export',token='ghs_'+'a'.repeat(40);
+ const {request,sql}=fixture(),path='/api/integrations/github/export',token='ghs_'+'a.-_'.repeat(400);
  const repo={id:1509402355,full_name:'nicoovargas/Thumbnail-Tracker-Datos',private:true};
  let allowed=false,metadata=repo;
  t.mock.method(globalThis,'fetch',async(url,init)=>{assert.equal(url,'https://api.github.com/repos/nicoovargas/Thumbnail-Tracker-Datos');return allowed&&init.headers.Authorization==='Bearer '+token?Response.json(metadata):new Response('',{status:401});});

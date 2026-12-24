@@ -52,7 +52,11 @@ export async function synchronize({env=process.env,fetcher=fetch,write=writeFile
  const repository=await meta.json();
  if(repository.private!==true||repository.full_name!==REPOSITORY)throw Error('La sincronización requiere el repositorio privado autorizado.');
  const response=await fetcher(EXPORT_URL,{headers:{Authorization:'Bearer '+env.GITHUB_TOKEN},signal:AbortSignal.timeout(30000),redirect:'error'});
- if(!response.ok)throw Error('No se pudo consultar la exportación (HTTP '+response.status+'). Se conserva la copia anterior.');
+ if(!response.ok){
+  const error=await response.json().catch(()=>({}));
+  const known=['Credencial temporal de exportación inválida.','GitHub rechazó el acceso temporal al repositorio.','El repositorio de datos debe ser privado.'];
+  throw Error('No se pudo consultar la exportación (HTTP '+response.status+'). '+(known.includes(error.error)?error.error+' ':'')+'Se conserva la copia anterior.');
+ }
  const files=reports(await response.json());
  await mkdir(directory,{recursive:true});
  for(const [name,body]of Object.entries(files))await write(directory+'/'+name,body,'utf8');

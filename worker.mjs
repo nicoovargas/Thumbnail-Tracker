@@ -163,14 +163,14 @@ async function api(request, env) {
  }
  if (path==='/api/health' && method==='GET') {await env.DB.prepare('SELECT 1').first();return json({ok:true});}
  if (path==='/api/integrations/github/export' && method==='GET') {
-  const token=request.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_]{20,512})$/)?.[1];
-  if (!token) fail(401,'Acceso no autorizado.');
+  const token=request.headers.get('Authorization')?.match(/^Bearer (\S{20,8192})$/)?.[1];
+  if (!token) fail(401,'Credencial temporal de exportación inválida.');
   // GitHub Actions supplies its own short-lived repository token. No permanent export key.
   const access=await fetch('https://api.github.com/repos/nicoovargas/Thumbnail-Tracker-Datos',{
    headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'Thumbnail-Tracker-Export'},
    signal:AbortSignal.timeout(10000),redirect:'error'
   });
-  if (!access.ok) fail(401,'Acceso no autorizado.');
+  if (!access.ok) fail(401,'GitHub rechazó el acceso temporal al repositorio.');
   const repository=await access.json();
   if (repository.id!==1509402355||repository.full_name!=='nicoovargas/Thumbnail-Tracker-Datos'||repository.private!==true) fail(403,'El repositorio de datos debe ser privado.');
   // One read transaction. Explicit columns exclude authentication, image and session data.

@@ -16,7 +16,7 @@ function fixture(){
   sql.prepare('INSERT INTO users(id,username,nombre,rol,is_admin,password_hash,salt) VALUES(?,?,?,?,?,?,?)').run(randomUUID(),body.username,body.nombre,rol,isAdmin,passwordHash,salt);
  }
  const convert=row=>row && Object.fromEntries(Object.entries(row).map(([k,v])=>[k,v instanceof Uint8Array?Array.from(v):v]));
- const DB={prepare(query){return {params:[],bind(...params){this.params=params.map(v=>v instanceof ArrayBuffer?Buffer.from(v):v);return this;},async first(){return convert(sql.prepare(query).get(...this.params))||null;},async all(){return {results:sql.prepare(query).all(...this.params).map(convert),success:true};},async run(){const r=sql.prepare(query).run(...this.params);return {success:true,meta:{changes:Number(r.changes)},results:[]};}};},async batch(statements){sql.exec('BEGIN');try {const out=[];for(const s of statements) out.push(await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ const DB={prepare(query){return {params:[],bind(...params){this.params=params.map(v=>v instanceof ArrayBuffer?Buffer.from(v):v);return this;},async first(){return convert(sql.prepare(query).get(...this.params))||null;},async all(){return {results:sql.prepare(query).all(...this.params).map(convert),success:true};},async run(){if(/^\s*SELECT\b/i.test(query))return this.all();const r=sql.prepare(query).run(...this.params);return {success:true,meta:{changes:Number(r.changes)},results:[]};}};},async batch(statements){sql.exec('BEGIN');try {const out=[];for(const s of statements) out.push(await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  const env={DB,AUTH_PEPPER:'test-only-secret-not-for-deployment',LOGIN_LIMIT:{async limit(){return {success:true};}}};
  async function request(path,{method='GET',body,cookie,headers={}}={}){
   if(method!=='GET' && method!=='HEAD') headers={Origin:origin,...headers};
@@ -311,6 +311,34 @@ test('la migración de versiones mantiene las portadas de las minis existentes',
  sql.exec(readFileSync(new URL('../migrations/0005-thumbnail-versions.sql',import.meta.url),'utf8'));
  const rows=sql.prepare('SELECT miniatura_id,imagen_id,orden FROM miniatura_imagenes ORDER BY miniatura_id').all();
  assert.deepEqual(rows.map(r=>({...r})),[{miniatura_id:'mini-a',imagen_id:'image-a',orden:0},{miniatura_id:'mini-b',imagen_id:'image-b',orden:0}]);sql.close();
+});
+
+test('la exportación valida acceso a GitHub y solo devuelve información de trabajo',async t=>{
+ const {request,sql}=fixture(),path='/api/integrations/github/export',token='ghs_'+'a'.repeat(40);
+ const repo={id:1509402355,full_name:'nicoovargas/Thumbnail-Tracker-Datos',private:true};
+ let allowed=false,metadata=repo;
+ t.mock.method(globalThis,'fetch',async(url,init)=>{assert.equal(url,'https://api.github.com/repos/nicoovargas/Thumbnail-Tracker-Datos');return allowed&&init.headers.Authorization==='Bearer '+token?Response.json(metadata):new Response('',{status:401});});
+ const a=await signIn(request,ownerBody),b=await signIn(request,otherDesignerBody),manager=await signIn(request,managerBody);
+ assert.equal((await request(path)).status,401);
+ for(const headers of [{},{Authorization:'Bearer '+ 'b'.repeat(64)},{Authorization:'Bearer short'}])assert.equal((await request(path,{headers})).status,401);
+ for(const cookie of [a.cookie,b.cookie,manager.cookie])assert.equal((await request(path,{cookie})).status,401);
+ const first=await request('/api/miniaturas',{method:'POST',cookie:a.cookie,body:thumbnail({titulo:'Mini sin tarifa'})});const id=(await first.json()).id;
+ const second=await request('/api/miniaturas',{method:'POST',cookie:b.cookie,body:thumbnail({etapa:'MEDIAS'})});const otherId=(await second.json()).id;
+ sql.prepare('INSERT INTO pagos(miniatura_id,monto,pagado,updated_at,confirmado_encargado_at) VALUES(?,?,1,?,?)').run(id,150,'2026-12-01','2026-12-01');
+ sql.prepare('INSERT INTO pagos(miniatura_id,monto,pagado,updated_at,confirmado_disenador_at) VALUES(?,?,1,?,?)').run(otherId,0,'2026-12-01','2026-12-01');
+ const before=JSON.stringify({minis:sql.prepare('SELECT * FROM miniaturas').all(),pagos:sql.prepare('SELECT * FROM pagos').all(),users:sql.prepare('SELECT * FROM users').all()});
+ allowed=true;
+ for(const invalid of [{...repo,private:false},{...repo,id:123},{...repo,full_name:'other/repo'}]){metadata=invalid;assert.equal((await request(path,{headers:{Authorization:'Bearer '+token}})).status,403);}
+ metadata=repo;
+ const response=await request(path,{headers:{Authorization:'Bearer '+token}});assert.equal(response.status,200);assert.match(response.headers.get('Cache-Control'),/no-store/);
+ const data=await response.json();assert.equal(data.schema_version,1);assert.equal(data.miniaturas.length,2);assert.equal(data.clientes.length,1);assert.equal(data.moneda,'MXN');
+ assert.deepEqual(data.miniaturas.map(m=>m.disenador).sort(),[a.user.username,b.user.username].sort());
+ const pending=data.miniaturas.find(m=>m.id===id),paid=data.miniaturas.find(m=>m.id===otherId);
+ assert.equal(pending.pagado,false);assert.equal(pending.estado_pago,'pendiente');assert.equal(paid.pagado,true);assert.equal(paid.monto,0);assert.equal(paid.versiones,1);assert.equal(paid.etapa,'MEDIAS');assert.equal(paid.notas,'Registro de prueba');
+ for(const field of ['password_hash','salt','iterations','imagen_path','user_id','token_hash','AUTH_PEPPER'])assert.ok(!JSON.stringify(data).includes('"'+field+'"'));
+ assert.equal(JSON.stringify({minis:sql.prepare('SELECT * FROM miniaturas').all(),pagos:sql.prepare('SELECT * FROM pagos').all(),users:sql.prepare('SELECT * FROM users').all()}),before);
+ assert.equal((await request(path,{method:'POST',body:{},headers:{Authorization:'Bearer '+token}})).status,401);
+ sql.close();
 });
 
 test('cualquier cuenta registra clientes compartidos sin asignar tarifas ni duplicarlos',async()=>{

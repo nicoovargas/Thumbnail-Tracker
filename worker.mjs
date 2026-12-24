@@ -162,6 +162,31 @@ async function api(request, env) {
   if (!/^(application\/json|multipart\/form-data)(;|$)/i.test(request.headers.get('Content-Type')||'')) fail(415,'Formato de solicitud inválido.');
  }
  if (path==='/api/health' && method==='GET') {await env.DB.prepare('SELECT 1').first();return json({ok:true});}
+ if (path==='/api/integrations/github/export' && method==='GET') {
+  const token=request.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_]{20,512})$/)?.[1];
+  if (!token) fail(401,'Acceso no autorizado.');
+  // GitHub Actions supplies its own short-lived repository token. No permanent export key.
+  const access=await fetch('https://api.github.com/repos/nicoovargas/Thumbnail-Tracker-Datos',{
+   headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'Thumbnail-Tracker-Export'},
+   signal:AbortSignal.timeout(10000),redirect:'error'
+  });
+  if (!access.ok) fail(401,'Acceso no autorizado.');
+  const repository=await access.json();
+  if (repository.id!==1509402355||repository.full_name!=='nicoovargas/Thumbnail-Tracker-Datos'||repository.private!==true) fail(403,'El repositorio de datos debe ser privado.');
+  // One read transaction. Explicit columns exclude authentication, image and session data.
+  const [minis,prices]=await env.DB.batch([
+   env.DB.prepare(`SELECT m.id,u.username AS disenador,u.nombre AS disenador_nombre,m.client_id AS cliente_id,m.cliente,m.titulo,m.fecha,m.etapa,m.notas,
+    (SELECT COUNT(*) FROM miniatura_imagenes v WHERE v.miniatura_id=m.id) AS versiones,
+    p.monto,p.fecha_pago,p.confirmado_disenador_at,p.nota AS nota_pago,p.origen AS origen_precio,p.revision AS revision_pago
+    FROM miniaturas m JOIN users u ON u.id=m.user_id LEFT JOIN pagos p ON p.miniatura_id=m.id
+    ORDER BY m.fecha DESC,u.username,m.id LIMIT 10001`),
+   env.DB.prepare('SELECT id,nombre,base,sketch,imagen,medias,full,revision,updated_at FROM client_prices ORDER BY nombre COLLATE NOCASE')
+  ]);
+  if (minis.results.length>10000) fail(413,'La exportación supera el límite de registros.');
+  const miniaturas=minis.results.map(m=>({...m,versiones:Math.max(1,m.versiones),pagado:m.monto!=null&&!!m.confirmado_disenador_at,
+   estado_pago:m.monto==null?'sin_precio':m.confirmado_disenador_at?'pagado':'pendiente'}));
+  return json({schema_version:1,actualizado_at:new Date().toISOString(),moneda:'MXN',zona_horaria:'America/Cancun',fuente:url.origin,clientes:prices.results,miniaturas},200,{'Cache-Control':'private, no-store'});
+ }
  if (path==='/api/session' && method==='GET') {
   const u=await session(env,request);
   return json({user:u?publicUser(u):null});

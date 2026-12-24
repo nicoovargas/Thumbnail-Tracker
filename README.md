@@ -60,6 +60,10 @@ Los listados se actualizan cada 15 segundos y al volver a la pestaña, salvo mie
 
 ## Datos e imágenes
 
+### Copia privada para consultas en ChatGPT
+
+`integrations/github-sync/` contiene el sincronizador y la plantilla del repositorio privado **nicoovargas/Thumbnail-Tracker-Datos**. GitHub Actions consulta `GET /api/integrations/github/export` cada hora y genera `datos.json`, `resumen.md` y `miniaturas.md`. El endpoint es de solo lectura: valida con GitHub el token temporal de Actions y exige el repositorio privado de ID 1509402355. No requiere claves permanentes ni exporta credenciales, sesiones o imágenes. El sincronizador también verifica que el repositorio siga siendo privado antes de consultar la página. La fecha de cada copia permite detectar datos desactualizados; editar la copia no modifica la página.
+
 La API y la página se sirven en el mismo Worker. Los datos e imágenes se guardan en la base D1 `thumbnail-tracker-db`, con permisos revisados por el servidor. Las imágenes requieren una sesión; conocer su enlace no concede acceso.
 
 Se guardan **copias optimizadas** de las imágenes: hasta 1280 píxeles de lado y 700 KB por imagen (WebP cuando el navegador lo admite). No es un archivo de originales. Esta configuración permite usar la página sin activar R2. Para archivar imágenes originales o aumentar el volumen, conviene trasladar los archivos a R2 y mantener los registros en D1.

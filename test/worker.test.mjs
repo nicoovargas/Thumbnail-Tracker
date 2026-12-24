@@ -317,7 +317,7 @@ test('la exportación valida acceso a GitHub y solo devuelve información de tra
  const {request,sql}=fixture(),path='/api/integrations/github/export',token='ghs_'+'a.-_'.repeat(400);
  const repo={id:1509402355,full_name:'nicoovargas/Thumbnail-Tracker-Datos',private:true};
  let allowed=false,metadata=repo;
- t.mock.method(globalThis,'fetch',async(url,init)=>{assert.equal(url,'https://api.github.com/repos/nicoovargas/Thumbnail-Tracker-Datos');return allowed&&init.headers.Authorization==='Bearer '+token?Response.json(metadata):new Response('',{status:401});});
+ t.mock.method(globalThis,'fetch',async(url,init)=>{assert.equal(url,'https://api.github.com/repos/nicoovargas/Thumbnail-Tracker-Datos');assert.equal(init.redirect,'manual');return allowed&&init.headers.Authorization==='Bearer '+token?Response.json(metadata):new Response('',{status:401});});
  const a=await signIn(request,ownerBody),b=await signIn(request,otherDesignerBody),manager=await signIn(request,managerBody);
  assert.equal((await request(path)).status,401);
  for(const headers of [{},{Authorization:'Bearer '+ 'b'.repeat(64)},{Authorization:'Bearer short'}])assert.equal((await request(path,{headers})).status,401);

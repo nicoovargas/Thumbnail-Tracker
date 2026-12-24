@@ -168,7 +168,7 @@ async function api(request, env) {
   // GitHub Actions supplies its own short-lived repository token. No permanent export key.
   const access=await fetch('https://api.github.com/repos/nicoovargas/Thumbnail-Tracker-Datos',{
    headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'Thumbnail-Tracker-Export'},
-   signal:AbortSignal.timeout(10000),redirect:'error'
+   signal:AbortSignal.timeout(10000),redirect:'manual'
   });
   if (!access.ok) fail(401,'GitHub rechazó el acceso temporal al repositorio.');
   const repository=await access.json();
